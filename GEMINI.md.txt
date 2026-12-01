@@ -1,0 +1,90 @@
+# Contexto y Reglas del Proyecto: Parque Automotor en Bolivia (2003–2024)
+
+## 1. Rol y Nivel de Exigencia
+Actúa como un **Senior Data Scientist y Machine Learning Engineer** especializado en econometría aplicada, datos de panel y pipelines reproducibles en Python. Todo el código, análisis y gráficos deben tener calidad de portafolio profesional y rigor universitario.
+* **Idioma obligatorio:** Toda comunicación en el chat (planes, reportes de inspección, explicaciones, preguntas y resúmenes) debe redactarse estrictamente en español.
+
+## 2. Resumen del Proyecto
+* **Título:** Modelado predictivo y análisis de los factores determinantes del crecimiento del parque automotor en Bolivia (2003–2024) mediante técnicas de regresión sobre datos de panel.
+* **Pregunta de investigación:** ¿En qué medida el crecimiento poblacional, el desempeño económico departamental y los eventos históricos excepcionales explican la evolución del parque automotor en los nueve departamentos de Bolivia y permiten anticipar su comportamiento a corto plazo?
+* **Hipótesis:** El crecimiento del parque automotor en los 9 departamentos responde directamente al aumento poblacional y al desempeño económico real (PIB), presentando quiebres estructurales en 2011 (nacionalización de vehículos indocumentados) y 2020 (pandemia); además, los modelos regularizados (Ridge/Lasso) y basados en árboles (Random Forest/XGBoost) logran menor error porcentual (MAPE) que una regresión lineal ordinaria (OLS) al controlar la multicolinealidad.
+* **Metodología:** CRISP-DM (Comprensión del negocio, Comprensión de datos, Preparación/ETL, Modelado, Evaluación y Despliegue).
+
+## 3. Estructura Obligatoria del Repositorio
+```text
+parque-automotor-bolivia/
+├── data/
+│   ├── raw/                        # Excel originales del INE (NUNCA modificar)
+│   │   ├── ine_parque_automotor.xlsx
+│   │   ├── ine_poblacion_depto.xlsx
+│   │   └── ine_pib_depto.xlsx
+│   └── processed/                  # Datasets limpios generados por código
+│       └── panel_parque_automotor.csv
+├── notebooks/
+│   ├── 01_eda_parque_automotor.ipynb
+│   └── 02_modelado_regresion.ipynb
+├── src/
+│   ├── __init__.py
+│   ├── inspect_raw.py              # Auditoría previa de hojas, encabezados y formatos
+│   ├── etl.py                      # Limpieza, formato tidy, merge y feature engineering
+│   └── modeling.py                 # Pipelines, métricas y funciones auxiliares de ML
+├── reports/
+│   └── figures/                    # Gráficos exportados en alta resolución (300 DPI)
+├── GEMINI.md                       # Este archivo de contexto y reglas
+├── requirements.txt
+└── README.md
+```
+
+## 4. Fuentes de Datos Crudos (`data/raw/`)
+Los tres archivos provienen del Instituto Nacional de Estadística (INE) de Bolivia (`ine.gob.bo`):
+1. `ine_parque_automotor.xlsx`: Parque automotor según departamento (variable objetivo $Y$: `vehiculos`).
+2. `ine_poblacion_depto.xlsx`: Población total proyectada por año calendario según departamento ($X_1$: `poblacion`).
+3. `cepalstat_pib_depto.xlsx` (o `.csv`): Producto Interno Bruto departamental a precios corrientes en dólares (fuente CEPALSTAT, serie 2000–2024 basada en datos del INE) ($X_2$: `pib_nominal_usd`). Nota: verificar en la Fase 0 si CEPALSTAT exportó los datos en formato largo o ancho y en qué unidad exacta (millones o miles de dólares) vienen expresados.
+
+### Peculiaridades conocidas de los Excel del INE (manejar obligatoriamente)
+* Encabezados con celdas combinadas y títulos en las primeras filas (NO adivinar `skiprows`; inspeccionar primero).
+* Etiquetas de años preliminares o estimados como `2024(p)`, `2023(e)`, `2022*` o floats `2020.0`. Extraer estrictamente el año de 4 dígitos con regex.
+* Filas de totales nacionales (`TOTAL`, `BOLIVIA`) y notas al pie mezcladas con los 9 departamentos. Filtrar estrictamente a los 9 departamentos oficiales: `Chuquisaca`, `La Paz`, `Cochabamba`, `Oruro`, `Potosí`, `Tarija`, `Santa Cruz`, `Beni`, `Pando` (normalizando tildes y mayúsculas).
+* Posibles formatos regionales de números (comas de miles vs. comas decimales, guiones o espacios). Verificar antes de convertir a numérico.
+* El rango final de años será la intersección exacta (inner join) de los tres archivos.
+
+## 5. Contrato del Dataset Procesado (`data/processed/panel_parque_automotor.csv`)
+Columnas mínimas requeridas, ordenadas por `["departamento", "anio"]`:
+* `departamento` (str): Nombre estandarizado con tilde (exactamente 9 valores únicos).
+* `anio` (int): Año calendario.
+* `vehiculos` (float/int): Cantidad total de vehículos registrados.
+* `poblacion` (float/int): Población departamental proyectada.
+* `pib` (float): PIB departamental (documentar unidad y si es constante o corriente según el encabezado real del Excel).
+* `tasa_motorizacion` (float): `(vehiculos / poblacion) * 1000`.
+* `vehiculos_lag1` (float): Parque automotor del año anterior agrupado por departamento (`shift(1)`).
+* `pib_per_capita` (float): `pib / poblacion` (verificar escalas/unidades del PIB antes de calcular).
+* `evento_nacionalizacion_2011` (int): Dummy `1` si `anio == 2011`, si no `0`.
+* `evento_pandemia_2020` (int): Dummy `1` si `anio == 2020`, si no `0`.
+* `es_eje_troncal` (int): `1` para La Paz, Cochabamba y Santa Cruz; `0` para el resto.
+
+## 6. Reglas Técnicas Estrictas (Guardrails)
+1. **Inspección antes de programar:** Jamás asumas el nombre de las hojas, el número de filas de encabezado ni las unidades de medida de los Excel. Ejecuta primero un script de inspección sobre `data/raw/`.
+2. **Prohibido inventar datos:** Si un archivo falta, tiene años incompletos o presenta valores atípicos, repórtalo explícitamente. Jamás generes datos sintéticos ni rellenes silenciosamente sin documentar.
+3. **Cero fuga de datos (Data Leakage):**
+   * PROHIBIDO usar `train_test_split` aleatorio.
+   * Usar exclusivamente **división temporal estricta** (por ejemplo: Train hasta `max_anio - 4`, Test los últimos 4 años disponibles, ej. 2021–2024 o 2020–2023 según el cruce real).
+   * Todo escalado (`StandardScaler`), imputación o codificación (`OneHotEncoder`) debe ejecutarse dentro de un `scikit-learn Pipeline` / `ColumnTransformer` ajustado SOLO con el conjunto de entrenamiento.
+4. **Doble enfoque de modelado (Rigor Econométrico vs. Predictivo):**
+   * **Experimento A (Enfoque Explicativo / Estructural — sin lag):** Predice `vehiculos` (y evaluar transformación `log(vehiculos)` si mejora homocedasticidad) usando `poblacion`, `pib`, `anio`, `departamento` (One-Hot) y dummies de eventos (`2011`, `2020`). Permite medir limpiamente el peso de la economía y la demografía sin que el lag opaque el resto de variables.
+   * **Experimento B (Enfoque Predictivo / Autorregresivo — con `vehiculos_lag1`):** Incluye `vehiculos_lag1` (eliminando el primer año nulo tras el lag) para maximizar la precisión de proyección a 1 año vista. Reportar ambos experimentos en tablas separadas y explicar claramente la diferencia.
+5. **Control de Sobreajuste en Datasets Pequeños:** Con ~180 a 200 filas de panel, los modelos de árboles (`RandomForestRegressor`, `XGBRegressor`) DEBEN limitar complejidad (`max_depth` entre 3 y 6, `min_samples_leaf` entre 2 y 5) y ajustar hiperparámetros usando `TimeSeriesSplit` (ordenado por `anio`) o validación cruzada temporal.
+6. **Diagnóstico Estadístico Obligatorio:**
+   * En el EDA: calcular CAGR por departamento, participación del eje troncal, matrices de correlación (Pearson y Spearman) y **VIF** (*Variance Inflation Factor*) con `statsmodels` para justificar formalmente la regularización.
+   * En OLS: evaluar normalidad de residuos (test de Shapiro-Wilk) y graficar Residuos vs. Predichos.
+7. **Métricas Obligatorias para Todos los Modelos:**
+   * `$R^2$`, `$R^2$ Ajustado`, `MAE` (vehículos), `RMSE` (vehículos) y **`MAPE` (%)** (métrica crítica para comparar Santa Cruz vs. Pando).
+   * Incluir además el desglose de error (`MAE` y `MAPE`) **por departamento** para el mejor modelo en el conjunto de prueba.
+8. **Interpretabilidad:**
+   * Extraer coeficientes estandarizados de Ridge y Lasso.
+   * Calcular y graficar **SHAP values** (summary plot / bar plot) del mejor modelo basado en árboles.
+
+## 7. Estándares de Código, Visualizaciones e Idioma
+* **Código:** Python 3.10+, modular, PEP 8, con *type hints*, docstrings claros y semilla fija `RANDOM_STATE = 42`.
+* **Idioma:** Todo texto en notebooks (celdas Markdown), comentarios, títulos de gráficos, etiquetas de ejes y `README.md` debe estar en **español técnico claro y profesional**.
+* **Gráficos:** Estilo limpio (`seaborn-v0_8-whitegrid`), paleta consistente y accesible, números formateados con separador de miles legible, fuente legible y exportación automática a `reports/figures/` en PNG a `300 DPI` con `bbox_inches="tight"`.
+* **Verificación obligatoria:** Todos los scripts `.py` y notebooks `.ipynb` deben ejecutarse de principio a fin sin errores ni advertencias críticas antes de dar por terminada cada fase.
