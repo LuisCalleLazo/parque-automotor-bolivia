@@ -45,6 +45,12 @@ parque-automotor-bolivia/
 │   ├── inspect_raw.py                    # Auditoría previa de hojas, encabezados y formatos
 │   ├── etl.py                            # Pipeline ETL reproducible + pruebas assert
 │   └── modeling.py                       # Split temporal, PanelTimeSeriesSplit, pipelines y métricas
+├── dashboard/
+│   ├── __init__.py
+│   ├── data_loader.py                    # Carga cacheada del panel, modelos y catálogo de figuras
+│   └── app.py                            # Dashboard interactivo en Streamlit (KPIs, ML y galería)
+├── .streamlit/
+│   └── config.toml                       # Configuración de tema visual del dashboard
 ├── reports/
 │   └── figures/                          # 14 gráficos exportados en PNG a 300 DPI (eda_* y mod_*)
 ├── requirements.txt                      # Dependencias del entorno Python
@@ -71,6 +77,17 @@ python src/etl.py
 ### 3. Ejecutar los notebooks en orden
 1. `notebooks/01_eda_parque_automotor.ipynb`
 2. `notebooks/02_modelado_regresion.ipynb`
+
+### 4. Lanzar el Dashboard Interactivo en Streamlit
+```bash
+streamlit run dashboard/app.py
+```
+El dashboard integra:
+* **Resumen y Evolución:** KPIs dinámicos, evolución histórica por departamento con quiebres estructurales (2011 y 2020), crecimiento interanual y participación del Eje Troncal.
+* **Análisis Departamental:** Ranking CAGR, tasa de motorización, relación PIB per cápita vs. motorización y tabla comparativa descargable.
+* **Modelado y Simulador:** Comparativa de los Experimentos A y B (validación temporal sin fuga), Real vs. Predicho, error por departamento y simulador de proyección 2025.
+* **Galería de Gráficos (14 figuras 300 DPI):** Acceso visual, búsqueda, filtrado por fase (EDA vs. Modelado) y descarga directa de todos los gráficos exportados en `reports/figures/`.
+* **Datos y Metodología:** Explorador del panel limpio (`panel_parque_automotor.csv`), diccionario de variables y trazabilidad de fuentes.
 
 ---
 
@@ -135,5 +152,5 @@ python src/etl.py
 ## Stack Tecnológico
 * **Lenguaje:** Python 3.10+ (verificado en Python 3.13.1)
 * **Datos:** `pandas`, `numpy`, `openpyxl`
-* **Visualización:** `matplotlib`, `seaborn` (exportación a 300 DPI)
+* **Visualización y Dashboard:** `matplotlib`, `seaborn` (exportación a 300 DPI), `plotly`, `streamlit`
 * **Econometría y Machine Learning:** `scikit-learn`, `statsmodels`, `xgboost`, `shap`
