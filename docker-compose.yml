@@ -22,14 +22,14 @@ services:
       timeout: 5s
       retries: 10
       start_period: 20s
-    # Sin puertos publicados: solo la app accede por la red interna de Compose.
-    # Para inspeccionar desde el host, descomenta:
-    # ports:
-    #   - "127.0.0.1:27017:27017"
+    # Puerto del host para Compass; MongoDB escucha dentro del contenedor en 27017.
+    # Esta publicación en 0.0.0.0 requiere restringir el acceso con el firewall.
+    ports:
+      - "0.0.0.0:${MONGO_PUBLISHED_PORT:-27017}:27017"
 
   app:
     build: .
-    image: parque-automotor-dashboard:latest
+    image: ${APP_IMAGE:-parque-automotor-dashboard:latest}
     restart: unless-stopped
     env_file:
       - .env
