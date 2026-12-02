@@ -77,7 +77,11 @@ jobs:
           key: ${{ secrets.SSH_KEY }}
           envs: DEPLOY_PATH
           script: |
-            test -n "$DEPLOY_PATH"
+            set -eu
+            if [ -z "${DEPLOY_PATH:-}" ]; then
+              echo "Define DEPLOY_PATH en Settings > Secrets and variables > Actions > Variables." >&2
+              exit 1
+            fi
             mkdir -p "$DEPLOY_PATH"
 
       - name: Copiar configuración al servidor
