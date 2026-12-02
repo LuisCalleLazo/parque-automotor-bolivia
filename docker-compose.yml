@@ -29,7 +29,7 @@ services:
 
   app:
     build: .
-    image: parque-automotor-dashboard:latest
+    image: ${APP_IMAGE:-parque-automotor-dashboard:latest}
     restart: unless-stopped
     env_file:
       - .env
