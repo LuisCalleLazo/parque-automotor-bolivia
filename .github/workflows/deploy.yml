@@ -64,6 +64,7 @@ jobs:
         run: |
           umask 077
           printf '%s' "$APP_ENV_FILE" > .env
+          chmod 644 .env
         env:
           APP_ENV_FILE: ${{ secrets.APP_ENV_FILE }}
 
