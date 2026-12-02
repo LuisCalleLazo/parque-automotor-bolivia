@@ -1,122 +1,16 @@
-"""Capa de carga de datos, cálculo de indicadores, modelos y catálogo de gráficos.
-
-Centraliza el acceso al panel procesado (``data/processed/panel_parque_automotor.csv``),
-la ejecución reproducible de los Experimentos A y B mediante ``src.modeling`` y los
-metadatos de las 14 figuras exportadas en ``reports/figures/``.
-"""
+"""Catálogo curado de las figuras oficiales del estudio (``reports/figures/``)."""
 
 from __future__ import annotations
 
-import sys
-from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
-from typing import Any
 
-import joblib
-import numpy as np
-import pandas as pd
-import streamlit as st
+from src.domain.entities.figure import FigureSpec
 
-PROJECT_ROOT: Path = Path(__file__).resolve().parents[1]
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+CATEGORY_EDA = "EDA y Diagnóstico"
+CATEGORY_MODELING = "Modelado e Interpretabilidad"
 
-from src.modeling import (  # noqa: E402
-    ExperimentResult,
-    run_regression_benchmark,
-    temporal_train_test_split,
-)
-
-DATA_PATH: Path = PROJECT_ROOT / "data" / "processed" / "panel_parque_automotor.csv"
-FIGURES_DIR: Path = PROJECT_ROOT / "reports" / "figures"
-BENCHMARKS_CACHE_PATH: Path = Path(__file__).resolve().parent / "cache" / "modeling_benchmarks.joblib"
-
-EJE_TRONCAL: tuple[str, ...] = ("Santa Cruz", "La Paz", "Cochabamba")
-
-NUMERIC_A: list[str] = [
-    "poblacion",
-    "pib_miles_usd",
-    "anio",
-    "evento_nacionalizacion_2011",
-    "evento_pandemia_2020",
-]
-NUMERIC_B: list[str] = [
-    "vehiculos_lag1",
-    "poblacion",
-    "pib_miles_usd",
-    "anio",
-    "evento_nacionalizacion_2011",
-    "evento_pandemia_2020",
-]
-CAT_COLS: list[str] = ["departamento"]
-
-DEPT_PALETTE: dict[str, str] = {
-    "Santa Cruz": "#114B47",
-    "La Paz": "#2B5B84",
-    "Cochabamba": "#C2572D",
-    "Tarija": "#7D4E7A",
-    "Oruro": "#B88628",
-    "Chuquisaca": "#3B827B",
-    "Potosí": "#64748B",
-    "Beni": "#5E8B42",
-    "Pando": "#B4536E",
-}
-
-MODEL_LABELS_ES: dict[str, str] = {
-    "OLS": "Regresión Lineal (OLS)",
-    "OLS (Log-Target)": "Regresión Lineal (Objetivo Logarítmico)",
-    "Ridge": "Regresión Ridge",
-    "Ridge (Log-Target)": "Regresión Ridge (Objetivo Logarítmico)",
-    "Lasso": "Regresión Lasso",
-    "RandomForest": "Bosque Aleatorio (Random Forest)",
-    "XGBoost": "XGBoost",
-}
-
-
-def format_model_name(raw_name: str) -> str:
-    """Devuelve el nombre técnico legible en español de un modelo del benchmark."""
-    return MODEL_LABELS_ES.get(raw_name, raw_name)
-
-
-FEATURE_LABELS_ES: dict[str, str] = {
-    "vehiculos_lag1": "Parque del año previo",
-    "pib_miles_usd": "PIB departamental",
-    "poblacion": "Población",
-    "anio": "Tendencia anual (Año)",
-    "evento_nacionalizacion_2011": "Nacionalización 2011 (Ley 133)",
-    "evento_pandemia_2020": "Pandemia COVID-19 (2020)",
-}
-
-
-def format_feature_name(raw_var: str) -> str:
-    """Traduce nombres internos de variables y dummies a español claro para todo público."""
-    if raw_var in FEATURE_LABELS_ES:
-        return FEATURE_LABELS_ES[raw_var]
-    if raw_var.startswith("departamento_"):
-        dept = raw_var.replace("departamento_", "", 1)
-        return f"Efecto fijo: {dept}"
-    return raw_var
-
-
-@dataclass(frozen=True)
-class FigureSpec:
-    """Metadatos descriptivos y guía de lectura de una figura en ``reports/figures/``."""
-
-    filename: str
-    title: str
-    category: str
-    phase: str
-    description: str
-    how_to_read: str
-    highlight: str
-
-    @property
-    def path(self) -> Path:
-        """Ruta absoluta al archivo PNG en disco."""
-        return FIGURES_DIR / self.filename
-
-
-FIGURES_CATALOG: tuple[FigureSpec, ...] = (
+_CATALOG: tuple[FigureSpec, ...] = (
     FigureSpec(
         filename="eda_01_evolucion_temporal_eje_troncal.png",
         title="Evolución Temporal: Eje Troncal vs. Resto del País (2003–2024)",
@@ -376,148 +270,20 @@ FIGURES_CATALOG: tuple[FigureSpec, ...] = (
 )
 
 
-@st.cache_data(show_spinner=False)
-def load_panel_data() -> pd.DataFrame:
-    """Carga el panel procesado validado y agrega etiquetas auxiliares para visualización."""
-    if not DATA_PATH.exists():
-        raise FileNotFoundError(
-            f"No se encontró el archivo procesado en {DATA_PATH}. Ejecuta primero `python src/etl.py`."
-        )
-    df = pd.read_csv(DATA_PATH, encoding="utf-8")
-    df = df.sort_values(["departamento", "anio"]).reset_index(drop=True)
-    df["region"] = np.where(df["es_eje_troncal"] == 1, "Eje Troncal", "Resto del País")
-    df["pib_millones_usd"] = df["pib_miles_usd"] / 1000.0
-    df["crecimiento_veh_pct"] = df.groupby("departamento")["vehiculos"].pct_change() * 100.0
-    df["crecimiento_pib_pct"] = df.groupby("departamento")["pib_miles_usd"].pct_change() * 100.0
-    return df
+class FigureCatalogService:
+    """Expone el catálogo de figuras resolviendo su ubicación física en disco."""
 
+    def __init__(self, figures_dir: Path) -> None:
+        self._figures_dir = figures_dir
 
-def compute_cagr_table(df: pd.DataFrame, start_year: int, end_year: int) -> pd.DataFrame:
-    """Calcula la tabla de crecimiento compuesto (CAGR) por departamento entre dos años."""
-    n_years = max(end_year - start_year, 1)
-    d_start = df.loc[df["anio"] == start_year].set_index("departamento")
-    d_end = df.loc[df["anio"] == end_year].set_index("departamento")
-    common_depts = [d for d in d_end.index if d in d_start.index]
+    def all(self) -> list[FigureSpec]:
+        return [replace(spec, path=self._figures_dir / spec.filename) for spec in _CATALOG]
 
-    rows: list[dict[str, Any]] = []
-    total_end_veh = float(d_end.loc[common_depts, "vehiculos"].sum()) if common_depts else 1.0
+    def available(self) -> list[FigureSpec]:
+        """Figuras cuya imagen existe físicamente."""
+        return [spec for spec in self.all() if spec.path is not None and spec.path.exists()]
 
-    for dept in common_depts:
-        v0 = float(d_start.loc[dept, "vehiculos"])
-        v1 = float(d_end.loc[dept, "vehiculos"])
-        m0 = float(d_start.loc[dept, "tasa_motorizacion"])
-        m1 = float(d_end.loc[dept, "tasa_motorizacion"])
-        p1 = float(d_end.loc[dept, "poblacion"])
-        pib_pc1 = float(d_end.loc[dept, "pib_per_capita_usd"])
-        pib_m1 = float(d_end.loc[dept, "pib_millones_usd"])
-        region = str(d_end.loc[dept, "region"])
-
-        cagr_veh = ((v1 / v0) ** (1.0 / n_years) - 1.0) * 100.0 if v0 > 0 else np.nan
-        cagr_mot = ((m1 / m0) ** (1.0 / n_years) - 1.0) * 100.0 if m0 > 0 else np.nan
-
-        rows.append(
-            {
-                "Departamento": dept,
-                "Región": region,
-                f"Vehículos ({start_year})": int(round(v0)),
-                f"Vehículos ({end_year})": int(round(v1)),
-                "Multiplicador (×)": v1 / v0 if v0 > 0 else np.nan,
-                "CAGR Vehículos (%)": cagr_veh,
-                "CAGR Motorización (%)": cagr_mot,
-                f"Motorización ({end_year})": m1,
-                f"Población ({end_year})": int(round(p1)),
-                f"PIB ({end_year}, M USD)": pib_m1,
-                f"PIB per Cápita ({end_year}, USD)": pib_pc1,
-                "Participación (%)": (v1 / total_end_veh) * 100.0 if total_end_veh > 0 else 0.0,
-            }
-        )
-
-    return pd.DataFrame(rows).sort_values(f"Vehículos ({end_year})", ascending=False).reset_index(drop=True)
-
-
-def compute_national_series(df: pd.DataFrame) -> pd.DataFrame:
-    """Agrega la serie anual para el conjunto de departamentos presentes en ``df``."""
-    agg = (
-        df.groupby("anio", as_index=False)
-        .agg(
-            vehiculos=("vehiculos", "sum"),
-            poblacion=("poblacion", "sum"),
-            pib_miles_usd=("pib_miles_usd", "sum"),
-        )
-        .sort_values("anio")
-        .reset_index(drop=True)
-    )
-    agg["tasa_motorizacion"] = (agg["vehiculos"] / agg["poblacion"]) * 1000.0
-    agg["pib_per_capita_usd"] = (agg["pib_miles_usd"] * 1000.0) / agg["poblacion"]
-    agg["pib_millones_usd"] = agg["pib_miles_usd"] / 1000.0
-    agg["crecimiento_interanual_pct"] = agg["vehiculos"].pct_change() * 100.0
-    agg["vehiculos_netos_anio"] = agg["vehiculos"].diff()
-    return agg
-
-
-def _train_and_save_benchmarks() -> dict[str, Any]:
-    """Entrena los Experimentos A y B desde cero y persiste el caché en disco."""
-    df = load_panel_data()
-
-    train_a, test_a, cutoff_a = temporal_train_test_split(df, test_years=4, year_col="anio")
-    res_a: ExperimentResult = run_regression_benchmark(
-        df_train=train_a,
-        df_test=test_a,
-        numeric_features=NUMERIC_A,
-        categorical_features=CAT_COLS,
-        target_col="vehiculos",
-        experiment_name="Experimento A (Estructural sin lag)",
-        n_cv_splits=4,
-    )
-
-    df_b = df.dropna(subset=["vehiculos_lag1"]).reset_index(drop=True)
-    train_b, test_b, cutoff_b = temporal_train_test_split(df_b, test_years=4, year_col="anio")
-    res_b: ExperimentResult = run_regression_benchmark(
-        df_train=train_b,
-        df_test=test_b,
-        numeric_features=NUMERIC_B,
-        categorical_features=CAT_COLS,
-        target_col="vehiculos",
-        experiment_name="Experimento B (Predictivo a 1 año con lag1)",
-        n_cv_splits=4,
-    )
-
-    payload: dict[str, Any] = {
-        "data_mtime": DATA_PATH.stat().st_mtime,
-        "exp_a": {
-            "result": res_a,
-            "train": train_a,
-            "test": test_a,
-            "cutoff": cutoff_a,
-            "numeric_features": NUMERIC_A,
-        },
-        "exp_b": {
-            "result": res_b,
-            "train": train_b,
-            "test": test_b,
-            "cutoff": cutoff_b,
-            "numeric_features": NUMERIC_B,
-        },
-    }
-    BENCHMARKS_CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    joblib.dump(payload, BENCHMARKS_CACHE_PATH, compress=3)
-    return payload
-
-
-@st.cache_resource(show_spinner="Cargando modelos validados (Experimentos A y B)...")
-def load_modeling_benchmarks() -> dict[str, Any]:
-    """Carga los Experimentos A y B desde caché en disco (o entrena si no existe/cambió el CSV)."""
-    current_mtime = DATA_PATH.stat().st_mtime
-    if BENCHMARKS_CACHE_PATH.exists():
-        try:
-            cached = joblib.load(BENCHMARKS_CACHE_PATH)
-            if isinstance(cached, dict) and cached.get("data_mtime") == current_mtime:
-                return cached
-        except Exception:
-            pass
-    return _train_and_save_benchmarks()
-
-
-def get_available_figures() -> list[FigureSpec]:
-    """Retorna el catálogo de figuras cuya imagen existe físicamente en ``reports/figures/``."""
-    return [fig for fig in FIGURES_CATALOG if fig.path.exists()]
+    @staticmethod
+    def filter(figures: list[FigureSpec], *, category: str | None = None, query: str = "") -> list[FigureSpec]:
+        selected = [f for f in figures if category is None or f.category == category]
+        return [f for f in selected if f.matches(query)]

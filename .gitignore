@@ -1,0 +1,28 @@
+# Entorno y secretos
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Artefactos generados (se regeneran automáticamente)
+models/*.joblib
+models/*.tmp
+
+# Sistema / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

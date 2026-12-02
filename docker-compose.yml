@@ -1,0 +1,49 @@
+# -----------------------------------------------------------------------------
+#  Uso:   cp .env.example .env   (ajustar MONGO_PASSWORD)
+#         docker compose up -d --build
+#  Atlas: definir MONGO_URI en .env y ejecutar `docker compose up -d --build --no-deps app`
+# -----------------------------------------------------------------------------
+name: parque-automotor
+
+services:
+  mongodb:
+    image: mongo:7.0
+    restart: unless-stopped
+    environment:
+      # Crea el usuario root en el primer arranque (volumen vacío).
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USERNAME:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-}
+      MONGO_INITDB_DATABASE: ${MONGO_DATABASE:-econometric_db}
+    volumes:
+      - mongo_data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    # Sin puertos publicados: solo la app accede por la red interna de Compose.
+    # Para inspeccionar desde el host, descomenta:
+    # ports:
+    #   - "127.0.0.1:27017:27017"
+
+  app:
+    build: .
+    image: parque-automotor-dashboard:latest
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      MONGO_HOST: ${MONGO_HOST:-mongodb}
+    ports:
+      - "${APP_SERVER_PORT:-8501}:${APP_CONTAINER_PORT:-8501}"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    volumes:
+      # Persiste el caché de modelos entrenados entre reinicios/despliegues.
+      - models_cache:/app/models
+
+volumes:
+  mongo_data:
+  models_cache:

@@ -1,0 +1,6 @@
+-r requirements.txt
+
+# Pruebas automatizadas
+pytest>=8.3.0
+# MongoDB en memoria para pruebas sin servidor real
+mongomock>=4.3.0

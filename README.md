@@ -26,68 +26,179 @@ El crecimiento sostenido del parque automotor en Bolivia —altamente concentrad
 
 ---
 
-## Estructura del Repositorio
+## Arquitectura (Clean Architecture)
+
+El proyecto separa responsabilidades en capas con dependencias que apuntan **hacia adentro**: la presentación depende de la aplicación, la aplicación del dominio, y la infraestructura implementa los contratos (puertos) definidos por el dominio. La interfaz Streamlit **nunca** se conecta a MongoDB ni contiene lógica estadística.
+
+```text
+Presentation (Streamlit, CLI) ──► Application (casos de uso, servicios) ──► Domain (entidades, reglas, contratos)
+                                                                              ▲
+Infrastructure (MongoDB, Excel, joblib, CSV) ─────── implementa contratos ────┘
+src/container.py ── raíz de composición: instancia la infraestructura y la inyecta en los casos de uso
+```
 
 ```text
 parque-automotor-bolivia/
-├── data/
-│   ├── raw/                              # Archivos originales INE / CEPALSTAT (intocables)
-│   │   ├── ine_parque_automotor.xlsx
-│   │   ├── ine_poblacion_depto.xlsx
-│   │   └── cepalstat_pib_depto.xlsx
-│   └── processed/                        # Panel limpio validado por código
-│       └── panel_parque_automotor.csv
-├── notebooks/
-│   ├── 01_eda_parque_automotor.ipynb     # EDA, CAGR, quiebres 2011/2020, correlaciones y VIF
-│   └── 02_modelado_regresion.ipynb       # Experimentos A y B, validación temporal y SHAP
 ├── src/
-│   ├── __init__.py
-│   ├── inspect_raw.py                    # Auditoría previa de hojas, encabezados y formatos
-│   ├── etl.py                            # Pipeline ETL reproducible + pruebas assert
-│   └── modeling.py                       # Split temporal, PanelTimeSeriesSplit, pipelines y métricas
-├── dashboard/
-│   ├── __init__.py
-│   ├── data_loader.py                    # Carga cacheada del panel, modelos y catálogo de figuras
-│   └── app.py                            # Dashboard interactivo en Streamlit (KPIs, ML y galería)
-├── .streamlit/
-│   └── config.toml                       # Configuración de tema visual del dashboard
-├── reports/
-│   └── figures/                          # 14 gráficos exportados en PNG a 300 DPI (eda_* y mod_*)
-├── requirements.txt                      # Dependencias del entorno Python
-└── README.md
+│   ├── core/                         # Transversal: configuración (.env), excepciones, constantes, logging
+│   │   ├── config.py                 # Settings tipados y validados con pydantic-settings
+│   │   ├── constants.py
+│   │   ├── exceptions.py
+│   │   └── logging.py
+│   ├── domain/                       # Sin dependencias de infraestructura
+│   │   ├── entities/                 # PanelRecord (clave natural departamento+año), metadatos, figuras, departamentos
+│   │   ├── repositories/             # Contratos: PanelRepository, MetadataRepository, PanelDataSource, ...
+│   │   ├── services/panel_rules.py   # Variables derivadas, validación de integridad, versión de datos
+│   │   └── exceptions/
+│   ├── application/
+│   │   ├── use_cases/                # InitializeData, SyncPanelData, GetPanelData, GetDatasetStatus
+│   │   ├── services/                 # Analítica (KPIs, CAGR), modelado (Exp. A/B, simulador), catálogo de figuras
+│   │   └── dto/                      # SyncReport, KpiSummary, ProjectionResult, ...
+│   ├── infrastructure/
+│   │   ├── database/mongodb/         # Conexión (local, Docker o Atlas)
+│   │   ├── database/repositories/    # Repositorios MongoDB (índice único + upserts masivos)
+│   │   ├── data_sources/             # Lectura y limpieza de los Excel INE / CEPALSTAT
+│   │   └── persistence/              # Caché de modelos (joblib) y exportación CSV
+│   ├── presentation/
+│   │   ├── dashboard/
+│   │   │   ├── pages/                # Una pestaña por módulo (panorama, departamentos, modelado, galería, datos)
+│   │   │   ├── components/           # HTML editorial, filtros, KPIs, panel de sincronización
+│   │   │   ├── charts/               # Constructores de figuras Plotly + estilo editorial
+│   │   │   ├── styles/               # Paleta y hoja de estilos (editorial.css)
+│   │   │   └── state.py              # Caché de Streamlit sobre los casos de uso
+│   │   ├── streamlit_app.py          # Punto de entrada del dashboard
+│   │   └── cli.py                    # init | sync | status | train
+│   ├── container.py                  # Inyección de dependencias
+│   ├── etl.py                        # (compatibilidad) Excel → CSV procesado sin MongoDB
+│   ├── modeling.py                   # (compatibilidad) alias usado por los notebooks
+│   └── inspect_raw.py                # Auditoría previa de hojas y encabezados
+├── dashboard/app.py                  # (compatibilidad) `streamlit run dashboard/app.py`
+├── data/
+│   ├── raw/                          # Excel originales INE / CEPALSTAT (intocables)
+│   └── processed/                    # CSV regenerado tras cada sincronización (lo usan los notebooks)
+├── models/                           # Caché de modelos entrenados (se regenera solo; ignorado por git)
+├── notebooks/                        # 01 EDA · 02 Modelado
+├── reports/figures/                  # 14 figuras PNG a 300 DPI
+├── tests/                            # pytest (MongoDB simulado con mongomock)
+├── .streamlit/config.toml
+├── .env.example
+├── Dockerfile
+├── docker-compose.yml
+├── requirements.txt
+└── requirements-dev.txt
 ```
+
+---
+
+## Persistencia y sincronización con MongoDB
+
+**Primera ejecución** (`InitializeDataUseCase`):
+1. Verifica la conexión con MongoDB (`ping`) y crea los índices.
+2. Si la colección `MONGO_COLLECTION_DATA` está vacía y `AUTO_SYNC_DATA=true`, lee los Excel originales.
+3. Normaliza, deriva variables y **valida** (9 departamentos, sin duplicados, años continuos, valores positivos y conciliación exacta contra la fila `TOTAL` nacional del INE). Si algo falla, no se escribe nada.
+4. Persiste los registros y los metadatos de la carga.
+5. El dashboard trabaja exclusivamente con los datos almacenados en MongoDB.
+
+**Ejecuciones posteriores:** si la colección ya tiene datos, **no se recarga nada al iniciar**. La sincronización se ejecuta solo bajo demanda (botón *Sincronizar ahora* en el panel lateral, o `python -m src.presentation.cli sync`). El panel lateral avisa cuando los archivos Excel cambiaron desde la última sincronización (comparando huellas SHA-256 de los archivos).
+
+**Estrategia incremental** (`SyncPanelDataUseCase`):
+
+| Concepto | Implementación |
+| :--- | :--- |
+| Identidad del registro | Clave natural **`(departamento, anio)`** con **índice único compuesto** `uq_departamento_anio`. |
+| Detección de cambios | `content_hash` = SHA-256 solo de los **valores** (no de la clave), redondeados a 9 decimales. Se usa para saber *si cambió*, nunca para identificar. |
+| Registros nuevos | Clave inexistente → `upsert` con `$setOnInsert: {created_at}`. |
+| Registros modificados | Misma clave, distinto `content_hash` → `$set` de los valores y `updated_at`; `created_at` se conserva. |
+| Sin cambios | Misma clave y huella → no se envía ninguna escritura. |
+| Eficiencia | Una sola consulta con proyección para leer las huellas existentes + un único `bulk_write(ordered=False)` con lo nuevo/modificado. |
+| Modo `full` | Igual que `incremental` y, además, elimina las claves que ya no existen en la fuente. |
+| Trazabilidad | Colección `MONGO_COLLECTION_METADATA`: versión de datos, huellas de las fuentes, cobertura y las últimas 20 ejecuciones. |
+
+**Caché:** el dashboard consulta un único documento de metadatos (con TTL `CACHE_TTL_SECONDS`) para conocer la versión de datos; la colección completa solo se vuelve a leer cuando esa versión cambia. Los modelos entrenados se guardan en `models/` indexados por una huella de los datos, de modo que solo se reentrenan si los datos cambian.
+
+---
+
+## Configuración (`.env`)
+
+Toda la configuración se lee de variables de entorno (o de un archivo `.env` en la raíz) y se valida con `pydantic-settings` al arrancar; un valor inválido produce un mensaje claro en el dashboard o en la CLI.
+
+```bash
+cp .env.example .env        # Windows: copy .env.example .env
+```
+
+Variables principales (ver `.env.example` para la lista completa y documentada):
+
+| Variable | Descripción |
+| :--- | :--- |
+| `MONGO_HOST`, `MONGO_PORT`, `MONGO_DATABASE`, `MONGO_USERNAME`, `MONGO_PASSWORD`, `MONGO_AUTH_SOURCE` | Conexión a MongoDB (local o Docker). |
+| `MONGO_URI` | URI completa (p. ej. MongoDB Atlas). Si se define, tiene prioridad. |
+| `MONGO_COLLECTION_DATA`, `MONGO_COLLECTION_METADATA` | Colecciones de datos y metadatos. |
+| `DATA_SOURCE_PATH` | Carpeta con los Excel originales (por defecto `data/raw/`). |
+| `AUTO_SYNC_DATA` | Carga automática **solo** si la base está vacía. |
+| `DATA_SYNC_MODE` | `incremental` o `full`. |
+| `ENABLE_MANUAL_SYNC` | Muestra el botón de sincronización en el dashboard. |
+| `APP_CONTAINER_PORT` / `APP_SERVER_PORT` | Puerto de Streamlit en el contenedor / puerto publicado en el servidor. |
+| `LOG_LEVEL`, `DEBUG` | Nivel de logs y trazas detalladas. |
 
 ---
 
 ## Instalación y Uso
 
-### 1. Crear entorno virtual e instalar dependencias
+### Opción A — Docker (recomendado para servidores)
+```bash
+cp .env.example .env              # cambia MONGO_PASSWORD
+docker compose up -d --build
+```
+Abre `http://<servidor>:<APP_SERVER_PORT>`. Compose levanta MongoDB 7 (con volumen persistente `mongo_data`, sin puerto público) y el dashboard, que espera a que MongoDB esté sano y hace la carga inicial automáticamente. El caché de modelos se conserva en el volumen `models_cache`.
+
+**Con MongoDB Atlas:** define `MONGO_URI` en `.env` y levanta solo la aplicación:
+```bash
+docker compose up -d --build --no-deps app
+```
+
+### Opción B — Local
 ```bash
 python -m venv .venv
 .venv\Scripts\activate          # En Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
+cp .env.example .env            # ajusta MONGO_HOST=localhost y credenciales de tu MongoDB
+streamlit run src/presentation/streamlit_app.py
 ```
+`streamlit run dashboard/app.py` sigue funcionando como alias.
 
-### 2. Auditar y construir el panel limpio
+### Operaciones de datos por línea de comandos
+```bash
+python -m src.presentation.cli init                 # verifica conexión y carga inicial si la base está vacía
+python -m src.presentation.cli sync                 # sincronización incremental (o --mode full)
+python -m src.presentation.cli status               # registros, cobertura, última sincronización
+python -m src.presentation.cli train                # entrena/reutiliza los modelos de los Experimentos A y B
+```
+En Docker: `docker compose exec app python -m src.presentation.cli status`.
+
+### Notebooks y ETL reproducible (sin MongoDB)
 ```bash
 python src/inspect_raw.py
-python src/etl.py
+python src/etl.py               # regenera data/processed/panel_parque_automotor.csv con las mismas validaciones
 ```
-
-### 3. Ejecutar los notebooks en orden
 1. `notebooks/01_eda_parque_automotor.ipynb`
 2. `notebooks/02_modelado_regresion.ipynb`
 
-### 4. Lanzar el Dashboard Interactivo en Streamlit
+Los notebooks siguen leyendo el CSV procesado y `from src.modeling import ...`; además, cada sincronización regenera ese CSV (`EXPORT_PROCESSED_CSV=true`).
+
+### Pruebas
 ```bash
-streamlit run dashboard/app.py
+pip install -r requirements-dev.txt
+pytest -q
 ```
-El dashboard integra:
-* **Resumen y Evolución:** KPIs dinámicos, evolución histórica por departamento con quiebres estructurales (2011 y 2020), crecimiento interanual y participación del Eje Troncal.
+Cubren configuración, reglas de dominio, sincronización incremental (nuevos / modificados / sin cambios / modo `full`), índice único, metadatos, arranque y una integración completa Excel → MongoDB → DataFrame idéntico al CSV histórico. Usan `mongomock`, por lo que no requieren un servidor MongoDB.
+
+### Contenido del dashboard
+* **Panorama y Evolución:** KPIs dinámicos, evolución histórica por departamento con quiebres estructurales (2011 y 2020), crecimiento interanual y participación del Eje Troncal.
 * **Análisis Departamental:** Ranking CAGR, tasa de motorización, relación PIB per cápita vs. motorización y tabla comparativa descargable.
-* **Modelado y Simulador:** Comparativa de los Experimentos A y B (validación temporal sin fuga), Real vs. Predicho, error por departamento y simulador de proyección 2025.
-* **Galería de Gráficos (14 figuras 300 DPI):** Acceso visual, búsqueda, filtrado por fase (EDA vs. Modelado) y descarga directa de todos los gráficos exportados en `reports/figures/`.
-* **Datos y Metodología:** Explorador del panel limpio (`panel_parque_automotor.csv`), diccionario de variables y trazabilidad de fuentes.
+* **Modelado y Simulador:** Comparativa de los Experimentos A y B (validación temporal sin fuga), Real vs. Predicho, error por departamento y simulador de proyección al año siguiente al último observado.
+* **Galería de Gráficos (14 figuras 300 DPI):** Búsqueda, filtrado por fase (EDA vs. Modelado) y descarga directa.
+* **Datos y Metodología:** Explorador del panel, diccionario de variables, trazabilidad de fuentes e historial de sincronizaciones.
+* **Gestión de datos (panel lateral):** Estado de MongoDB, aviso de fuentes modificadas y sincronización manual.
 
 ---
 
@@ -150,7 +261,9 @@ El dashboard integra:
 ---
 
 ## Stack Tecnológico
-* **Lenguaje:** Python 3.10+ (verificado en Python 3.13.1)
+* **Lenguaje:** Python 3.13.1
 * **Datos:** `pandas`, `numpy`, `openpyxl`
+* **Persistencia y configuración:** MongoDB 7 (`pymongo`), `pydantic-settings` (variables de entorno / `.env`)
 * **Visualización y Dashboard:** `matplotlib`, `seaborn` (exportación a 300 DPI), `plotly`, `streamlit`
 * **Econometría y Machine Learning:** `scikit-learn`, `statsmodels`, `xgboost`, `shap`
+* **Despliegue y calidad:** Docker / Docker Compose, `pytest`, `mongomock`
