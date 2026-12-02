@@ -130,7 +130,8 @@ Variables principales (ver `.env.example` para la lista completa y documentada):
 
 | Variable | Descripción |
 | :--- | :--- |
-| `MONGO_HOST`, `MONGO_PORT`, `MONGO_DATABASE`, `MONGO_USERNAME`, `MONGO_PASSWORD`, `MONGO_AUTH_SOURCE` | Conexión a MongoDB (local o Docker). |
+| `MONGO_HOST`, `MONGO_PORT`, `MONGO_DATABASE`, `MONGO_USERNAME`, `MONGO_PASSWORD`, `MONGO_AUTH_SOURCE` | Conexión de la aplicación a MongoDB (en Docker, host `mongodb` y puerto interno `27017`). |
+| `MONGO_PUBLISHED_PORT` | Puerto del host publicado para Compass; no cambia el puerto interno usado por la aplicación. |
 | `MONGO_URI` | URI completa (p. ej. MongoDB Atlas). Si se define, tiene prioridad. |
 | `MONGO_COLLECTION_DATA`, `MONGO_COLLECTION_METADATA` | Colecciones de datos y metadatos. |
 | `DATA_SOURCE_PATH` | Carpeta con los Excel originales (por defecto `data/raw/`). |
@@ -149,7 +150,7 @@ Variables principales (ver `.env.example` para la lista completa y documentada):
 cp .env.example .env              # cambia MONGO_PASSWORD
 docker compose up -d --build
 ```
-Abre `http://<servidor>:<APP_SERVER_PORT>`. Compose levanta MongoDB 7 (con volumen persistente `mongo_data`, sin puerto público) y el dashboard, que espera a que MongoDB esté sano y hace la carga inicial automáticamente. El caché de modelos se conserva en el volumen `models_cache`.
+Abre `http://<servidor>:<APP_SERVER_PORT>`. Compose levanta MongoDB 7 (con volumen persistente `mongo_data`) y el dashboard, que espera a que MongoDB esté sano y hace la carga inicial automáticamente. El caché de modelos se conserva en el volumen `models_cache`. El puerto `MONGO_PUBLISHED_PORT` se publica para Compass; restringe su acceso mediante el firewall del servidor.
 
 **Con MongoDB Atlas:** define `MONGO_URI` en `.env` y levanta solo la aplicación:
 ```bash
