@@ -6,8 +6,10 @@ Ejecutar desde la raíz del proyecto con:
 
 from __future__ import annotations
 
+import html
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -25,6 +27,8 @@ from dashboard.data_loader import (  # noqa: E402
     FigureSpec,
     compute_cagr_table,
     compute_national_series,
+    format_feature_name,
+    format_model_name,
     get_available_figures,
     load_modeling_benchmarks,
     load_panel_data,
@@ -32,187 +36,652 @@ from dashboard.data_loader import (  # noqa: E402
 from src.modeling import evaluate_by_department, extract_linear_coefficients  # noqa: E402
 
 st.set_page_config(
-    page_title="Parque Automotor de Bolivia (2003–2024) | Dashboard",
-    page_icon="🚗",
+    page_title="Parque Automotor de Bolivia (2003–2024)",
     layout="wide",
     initial_sidebar_state="expanded",
 )
 
+PLOTLY_CONFIG: dict[str, object] = {
+    "displaylogo": False,
+    "modeBarButtonsToRemove": [
+        "select2d",
+        "lasso2d",
+        "autoScale2d",
+        "hoverClosestCartesian",
+        "hoverCompareCartesian",
+        "toggleSpikelines",
+    ],
+}
 
-def inject_custom_css() -> None:
-    """Aplica estilos visuales sobrios y consistentes de portafolio analítico."""
-    st.markdown(
-        """
-        <style>
-        .block-container {
-            padding-top: 1.5rem;
-            padding-bottom: 2.5rem;
-        }
-        .hero-banner {
-            background: linear-gradient(135deg, #0F2942 0%, #1B4F72 60%, #1F6F78 100%);
-            color: #FFFFFF;
-            padding: 1.4rem 1.8rem;
-            border-radius: 14px;
-            margin-bottom: 1.25rem;
-            box-shadow: 0 4px 14px rgba(15, 41, 66, 0.14);
-        }
-        .hero-banner h1 {
-            color: #FFFFFF;
-            font-size: 1.85rem;
-            margin: 0 0 0.35rem 0;
-            font-weight: 700;
-            letter-spacing: -0.01em;
-        }
-        .hero-banner p {
-            color: #E2E8F0;
-            margin: 0;
-            font-size: 0.98rem;
-            line-height: 1.45;
-        }
-        .hero-badges {
-            margin-top: 0.75rem;
-            display: flex;
-            flex-wrap: wrap;
-            gap: 0.5rem;
-        }
-        .hero-badge {
-            background: rgba(255, 255, 255, 0.14);
-            border: 1px solid rgba(255, 255, 255, 0.24);
-            color: #F8FAFC;
-            padding: 0.22rem 0.68rem;
-            border-radius: 999px;
-            font-size: 0.78rem;
-            font-weight: 500;
-        }
-        div[data-testid="stMetric"] {
-            background-color: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-left: 4px solid #1B4F72;
-            padding: 0.85rem 1rem;
-            border-radius: 10px;
-            box-shadow: 0 1px 4px rgba(15, 23, 42, 0.04);
-        }
-        .insight-box {
-            background-color: #F0F7FF;
-            border-left: 4px solid #1B4F72;
-            padding: 0.85rem 1.05rem;
-            border-radius: 8px;
-            margin: 0.5rem 0 1rem 0;
-            color: #0F172A;
-            font-size: 0.92rem;
-        }
-        .figure-card-header {
-            background-color: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 10px;
-            padding: 0.9rem 1.1rem;
-            margin-bottom: 0.6rem;
-        }
-        .phase-pill {
-            display: inline-block;
-            background: #E0F2FE;
-            color: #0369A1;
-            font-size: 0.74rem;
-            font-weight: 600;
-            padding: 0.15rem 0.55rem;
-            border-radius: 999px;
-            margin-bottom: 0.35rem;
-        }
-        </style>
+COLOR_PRIMARY = "#114B47"
+COLOR_SECONDARY = "#2B5B84"
+COLOR_ACCENT = "#C2572D"
+COLOR_GOLD = "#B88628"
+COLOR_INK = "#1A2428"
+COLOR_MUTED = "#5A676E"
+COLOR_BORDER = "#E4DFD3"
+COLOR_GRID = "#EFECE4"
+
+
+def render_html(raw_html: str, *, container: Any = st) -> None:
+    """Renderiza HTML eliminando sangrías y líneas vacías para evitar bloques <pre><code>."""
+    compact = "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
+    container.markdown(compact, unsafe_allow_html=True)
+
+
+def render_chart_guide(rules: list[tuple[str, str]], *, container: Any = st) -> None:
+    """Muestra una guía breve y cotidiana debajo de cada gráfico ('Si observas X -> significa Y')."""
+    items_html = "".join(
+        f"<li><strong>{html.escape(cond)}:</strong> {html.escape(meaning)}</li>"
+        for cond, meaning in rules
+    )
+    render_html(
+        f"""
+        <div class="chart-guide">
+            <div class="chart-guide-title">Cómo leer este gráfico</div>
+            <ul class="chart-guide-list">{items_html}</ul>
+        </div>
         """,
-        unsafe_allow_html=True,
+        container=container,
     )
 
 
-def render_hero() -> None:
-    """Renderiza el encabezado ejecutivo del dashboard."""
-    st.markdown(
+def render_cards_grid(
+    cards: list[tuple[str, str, str, str, str]],
+    *,
+    columns: int = 5,
+    container: Any = st,
+) -> None:
+    """Renderiza una fila de tarjetas métricas sin truncar títulos ni desbordar HTML."""
+    grid_cls = "kpi-grid-4" if columns == 4 else "kpi-grid"
+    html_cards = []
+    for label, value, delta, card_cls, delta_cls in cards:
+        delta_block = (
+            f'<div class="kpi-delta {delta_cls}">{html.escape(delta)}</div>'
+            if delta
+            else ""
+        )
+        html_cards.append(
+            f'<div class="kpi-card {card_cls}">'
+            f'<div class="kpi-label">{html.escape(label)}</div>'
+            f'<div class="kpi-value">{html.escape(value)}</div>'
+            f"{delta_block}"
+            f"</div>"
+        )
+    render_html(f'<div class="{grid_cls}">{"".join(html_cards)}</div>', container=container)
+
+
+def inject_editorial_css() -> None:
+    """Inyecta el sistema visual editorial y oculta controles técnicos ajenos al estudio."""
+    render_html(
         """
-        <div class="hero-banner">
-            <h1>🚗 Parque Automotor en Bolivia (2003–2024)</h1>
-            <p>
-                Dashboard analítico y predictivo sobre datos de panel de los 9 departamentos de Bolivia.
-                Integra registros oficiales del <strong>INE / RUAT</strong> y <strong>CEPALSTAT</strong>,
-                análisis econométrico de quiebres estructurales, modelos de regresión con validación temporal
-                estricta y la galería completa de gráficos en alta resolución (300 DPI).
+        <style>
+        @import url('https://fonts.googleapis.com/css2?family=DM+Serif+Display&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+
+        :root {
+            --bg-canvas: #F5F2EB;
+            --bg-surface: #FFFFFF;
+            --bg-sidebar: #ECE8DE;
+            --ink-primary: #1A2428;
+            --ink-secondary: #5A676E;
+            --brand-primary: #114B47;
+            --brand-primary-soft: #E5F0EE;
+            --brand-accent: #C2572D;
+            --brand-accent-soft: #F9EAE3;
+            --brand-gold: #B88628;
+            --border-subtle: #E4DFD3;
+        }
+
+        /* Ocultar botón Deploy, menú técnico, franja superior y pie genérico */
+        .stDeployButton,
+        [data-testid="stAppDeployButton"],
+        [data-testid="stToolbarActions"],
+        [data-testid="stMainMenu"],
+        #MainMenu,
+        footer,
+        [data-testid="stFooter"],
+        [data-testid="stDecoration"],
+        [data-testid="stStatusWidget"] {
+            display: none !important;
+            visibility: hidden !important;
+        }
+
+        header[data-testid="stHeader"] {
+            background: transparent !important;
+            height: 2.6rem !important;
+        }
+
+        /* Mantener claramente visible el botón de abrir/cerrar panel lateral */
+        [data-testid="stExpandSidebarButton"] button,
+        [data-testid="stSidebarCollapseButton"] button {
+            color: var(--brand-primary) !important;
+            background-color: rgba(255, 255, 255, 0.85) !important;
+            border: 1px solid var(--border-subtle) !important;
+            border-radius: 8px !important;
+        }
+
+        /* Tipografía base y lienzo */
+        html, body, [class*="css"], .stApp {
+            font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+            color: var(--ink-primary);
+            background-color: var(--bg-canvas);
+        }
+
+        .block-container {
+            padding-top: 1.1rem !important;
+            padding-bottom: 3rem !important;
+            max-width: 1380px;
+        }
+
+        /* Barra lateral arquitectónica */
+        section[data-testid="stSidebar"] {
+            background-color: var(--bg-sidebar) !important;
+            border-right: 1px solid #DDD7C9 !important;
+        }
+        section[data-testid="stSidebar"] > div {
+            padding-top: 1.3rem;
+        }
+        /* Evitar que el selector múltiple recorte la última fila de departamentos */
+        section[data-testid="stSidebar"] [data-baseweb="select"] > div:first-child {
+            max-height: none !important;
+        }
+        .sidebar-kicker {
+            font-size: 0.7rem;
+            font-weight: 700;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--brand-primary);
+            margin-bottom: 0.25rem;
+        }
+        .sidebar-title {
+            font-family: 'DM Serif Display', Georgia, serif;
+            font-size: 1.38rem;
+            color: var(--ink-primary);
+            margin: 0 0 0.35rem 0;
+            line-height: 1.2;
+        }
+        .sidebar-note {
+            font-size: 0.82rem;
+            color: var(--ink-secondary);
+            line-height: 1.45;
+            margin-bottom: 1rem;
+        }
+        .sidebar-card {
+            background: rgba(255, 255, 255, 0.78);
+            border: 1px solid #DDD7C9;
+            border-radius: 12px;
+            padding: 0.9rem 1rem;
+            margin-top: 0.85rem;
+            font-size: 0.82rem;
+            color: var(--ink-secondary);
+            line-height: 1.55;
+        }
+        .sidebar-card strong {
+            color: var(--ink-primary);
+        }
+
+        /* Cabecera editorial principal */
+        .editorial-hero {
+            background:
+                radial-gradient(circle at 88% 18%, rgba(194, 87, 45, 0.22) 0%, rgba(194, 87, 45, 0) 42%),
+                radial-gradient(circle at 12% 95%, rgba(59, 130, 123, 0.28) 0%, rgba(17, 75, 71, 0) 48%),
+                linear-gradient(135deg, #0D3835 0%, #114B47 58%, #165D57 100%);
+            color: #F8F6F0;
+            padding: 1.8rem 2.15rem 1.5rem 2.15rem;
+            border-radius: 16px;
+            border-bottom: 3px solid var(--brand-accent);
+            box-shadow: 0 10px 28px rgba(17, 75, 71, 0.13);
+            margin-bottom: 1.35rem;
+        }
+        .hero-kicker {
+            font-size: 0.72rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: #E5B9A6;
+            margin-bottom: 0.45rem;
+        }
+        .editorial-hero h1 {
+            font-family: 'DM Serif Display', Georgia, serif !important;
+            color: #FFFFFF !important;
+            font-size: 2.2rem !important;
+            font-weight: 400 !important;
+            line-height: 1.15 !important;
+            margin: 0 0 0.55rem 0 !important;
+            letter-spacing: -0.01em;
+        }
+        .hero-subtitle {
+            color: #DCE8E6;
+            font-size: 0.95rem;
+            line-height: 1.55;
+            max-width: 900px;
+            margin: 0;
+        }
+        .hero-meta-bar {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem 1.5rem;
+            margin-top: 1.1rem;
+            padding-top: 0.85rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.15);
+            font-size: 0.8rem;
+            color: #CDE0DD;
+        }
+        .hero-meta-bar span strong {
+            color: #FFFFFF;
+            font-weight: 600;
+        }
+
+        /* Cuadrículas de tarjetas KPI */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(5, minmax(0, 1fr));
+            gap: 0.85rem;
+            margin-bottom: 1.35rem;
+        }
+        .kpi-grid-4 {
+            display: grid;
+            grid-template-columns: repeat(4, minmax(0, 1fr));
+            gap: 0.85rem;
+            margin: 0.55rem 0 1.2rem 0;
+        }
+        @media (max-width: 1180px) {
+            .kpi-grid, .kpi-grid-4 {
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+            }
+        }
+        @media (max-width: 640px) {
+            .kpi-grid, .kpi-grid-4 {
+                grid-template-columns: 1fr;
+            }
+        }
+        .kpi-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-top: 3px solid var(--brand-primary);
+            border-radius: 12px;
+            padding: 0.95rem 1.05rem 0.9rem 1.05rem;
+            box-shadow: 0 2px 10px rgba(26, 36, 40, 0.035);
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+        .kpi-card.accent {
+            border-top-color: var(--brand-accent);
+        }
+        .kpi-label {
+            font-size: 0.71rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.055em;
+            color: var(--ink-secondary);
+            margin-bottom: 0.4rem;
+            line-height: 1.35;
+        }
+        .kpi-value {
+            font-size: 1.42rem;
+            font-weight: 700;
+            color: var(--ink-primary);
+            font-variant-numeric: tabular-nums;
+            line-height: 1.2;
+            margin-bottom: 0.45rem;
+            word-break: break-word;
+        }
+        .kpi-delta {
+            align-self: flex-start;
+            font-size: 0.75rem;
+            font-weight: 600;
+            padding: 0.18rem 0.55rem;
+            border-radius: 999px;
+            background: var(--brand-primary-soft);
+            color: var(--brand-primary);
+            font-variant-numeric: tabular-nums;
+        }
+        .kpi-delta.warm {
+            background: var(--brand-accent-soft);
+            color: var(--brand-accent);
+        }
+
+        /* Pestañas tipo navegación editorial */
+        .stTabs [data-baseweb="tab-list"] {
+            gap: 0.35rem;
+            background-color: transparent;
+            border-bottom: 1px solid var(--border-subtle);
+            padding-bottom: 0;
+            margin-bottom: 1.2rem;
+            flex-wrap: wrap;
+        }
+        .stTabs [data-baseweb="tab"] {
+            background-color: transparent !important;
+            border: none !important;
+            border-bottom: 2.5px solid transparent !important;
+            color: var(--ink-secondary) !important;
+            font-weight: 600 !important;
+            font-size: 0.9rem !important;
+            padding: 0.65rem 1.05rem !important;
+            border-radius: 8px 8px 0 0 !important;
+        }
+        .stTabs [data-baseweb="tab"]:hover {
+            color: var(--ink-primary) !important;
+            background-color: rgba(17, 75, 71, 0.05) !important;
+        }
+        .stTabs [aria-selected="true"] {
+            color: var(--brand-primary) !important;
+            border-bottom: 2.5px solid var(--brand-primary) !important;
+            background-color: rgba(255, 255, 255, 0.72) !important;
+        }
+        .stTabs [data-baseweb="tab-highlight"] {
+            background-color: var(--brand-primary) !important;
+        }
+
+        /* Encabezados, resúmenes y guías de lectura de gráficos */
+        .section-heading {
+            font-family: 'DM Serif Display', Georgia, serif;
+            font-size: 1.38rem;
+            color: var(--ink-primary);
+            margin: 0.2rem 0 0.25rem 0;
+            font-weight: 400;
+        }
+        .section-sub {
+            font-size: 0.88rem;
+            color: var(--ink-secondary);
+            margin: 0 0 1rem 0;
+            line-height: 1.45;
+        }
+        .editorial-callout {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-left: 4px solid var(--brand-primary);
+            border-radius: 10px;
+            padding: 0.95rem 1.2rem;
+            margin: 0.5rem 0 1.15rem 0;
+            font-size: 0.9rem;
+            line-height: 1.55;
+            color: var(--ink-primary);
+            box-shadow: 0 2px 8px rgba(26, 36, 40, 0.03);
+        }
+        .editorial-callout.accent {
+            border-left-color: var(--brand-accent);
+        }
+        .chart-guide {
+            background: #FAF8F3;
+            border: 1px solid var(--border-subtle);
+            border-left: 3px solid var(--brand-gold);
+            border-radius: 10px;
+            padding: 0.75rem 1rem;
+            margin: -0.35rem 0 1.15rem 0;
+        }
+        .chart-guide-title {
+            font-size: 0.7rem;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 0.08em;
+            color: #8C641B;
+            margin-bottom: 0.35rem;
+        }
+        .chart-guide-list {
+            margin: 0;
+            padding-left: 1.1rem;
+            font-size: 0.84rem;
+            color: var(--ink-primary);
+            line-height: 1.5;
+        }
+        .chart-guide-list li {
+            margin-bottom: 0.2rem;
+        }
+        .chart-guide-list li:last-child {
+            margin-bottom: 0;
+        }
+
+        /* Tarjetas de galería */
+        .gallery-card {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            padding: 1.1rem 1.2rem 0.95rem 1.2rem;
+            margin-bottom: 0.5rem;
+            box-shadow: 0 2px 10px rgba(26, 36, 40, 0.03);
+        }
+        .phase-badge {
+            display: inline-block;
+            font-size: 0.69rem;
+            font-weight: 700;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            padding: 0.2rem 0.6rem;
+            border-radius: 999px;
+            margin-bottom: 0.5rem;
+        }
+        .phase-badge.eda {
+            background: var(--brand-primary-soft);
+            color: var(--brand-primary);
+        }
+        .phase-badge.mod {
+            background: var(--brand-accent-soft);
+            color: var(--brand-accent);
+        }
+        .gallery-title {
+            font-size: 1.02rem;
+            font-weight: 700;
+            color: var(--ink-primary);
+            margin: 0 0 0.35rem 0;
+            line-height: 1.3;
+        }
+        .gallery-desc {
+            font-size: 0.85rem;
+            color: var(--ink-secondary);
+            margin: 0 0 0.5rem 0;
+            line-height: 1.45;
+        }
+        .gallery-how {
+            font-size: 0.83rem;
+            color: var(--ink-primary);
+            background: #FAF8F3;
+            border-left: 3px solid var(--brand-gold);
+            padding: 0.48rem 0.72rem;
+            border-radius: 6px;
+            margin: 0 0 0.45rem 0;
+            line-height: 1.45;
+        }
+        .gallery-highlight {
+            font-size: 0.83rem;
+            color: var(--ink-primary);
+            background: #F1F7F6;
+            border-left: 3px solid var(--brand-primary);
+            padding: 0.48rem 0.72rem;
+            border-radius: 6px;
+            margin: 0;
+            line-height: 1.45;
+        }
+
+        /* Contenedores de gráficos, tablas e imágenes */
+        div[data-testid="stPlotlyChart"] {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 14px;
+            padding: 0.5rem 0.6rem 0.3rem 0.6rem;
+            box-shadow: 0 2px 10px rgba(26, 36, 40, 0.03);
+            margin-bottom: 0.65rem;
+        }
+        div[data-testid="stDataFrame"] {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 2px 8px rgba(26, 36, 40, 0.025);
+        }
+        div[data-testid="stImage"] {
+            background: var(--bg-surface);
+            border: 1px solid var(--border-subtle);
+            border-radius: 12px;
+            padding: 0.55rem;
+            box-shadow: 0 2px 8px rgba(26, 36, 40, 0.025);
+        }
+        .stDownloadButton > button {
+            background-color: var(--bg-surface) !important;
+            color: var(--brand-primary) !important;
+            border: 1px solid #C9D9D6 !important;
+            border-radius: 9px !important;
+            font-weight: 600 !important;
+            font-size: 0.82rem !important;
+            padding: 0.42rem 0.95rem !important;
+            transition: all 0.15s ease !important;
+        }
+        .stDownloadButton > button:hover {
+            background-color: var(--brand-primary) !important;
+            color: #FFFFFF !important;
+            border-color: var(--brand-primary) !important;
+        }
+        </style>
+        """
+    )
+
+
+def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: bool = True) -> go.Figure:
+    """Aplica estilo editorial unificado y ubica la leyenda abajo para evitar solapamientos."""
+    bottom_margin = 88 if has_legend else 42
+    fig.update_layout(
+        font=dict(
+            family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif",
+            color=COLOR_INK,
+            size=12,
+        ),
+        title=dict(
+            font=dict(size=15, color=COLOR_INK, family="Plus Jakarta Sans, sans-serif"),
+            x=0.01,
+            xanchor="left",
+            pad=dict(b=12),
+        ),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="#FFFFFF",
+        height=height,
+        margin=dict(l=32, r=28, t=56, b=bottom_margin),
+        hoverlabel=dict(
+            bgcolor="#1A2428",
+            bordercolor="#1A2428",
+            font=dict(color="#FFFFFF", size=12, family="Plus Jakarta Sans, sans-serif"),
+        ),
+        showlegend=has_legend,
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.2,
+            xanchor="center",
+            x=0.5,
+            bgcolor="rgba(255,255,255,0)",
+            font=dict(size=11, color=COLOR_MUTED),
+            title_text="",
+        ),
+    )
+    fig.update_xaxes(
+        showgrid=False,
+        automargin=True,
+        linecolor=COLOR_BORDER,
+        tickfont=dict(color=COLOR_MUTED, size=11),
+        title_font=dict(color=COLOR_MUTED, size=12),
+    )
+    fig.update_yaxes(
+        showgrid=True,
+        automargin=True,
+        gridcolor=COLOR_GRID,
+        gridwidth=1,
+        zeroline=False,
+        linecolor=COLOR_BORDER,
+        tickfont=dict(color=COLOR_MUTED, size=11),
+        title_font=dict(color=COLOR_MUTED, size=12),
+    )
+    return fig
+
+
+def render_hero() -> None:
+    """Renderiza la cabecera editorial del observatorio."""
+    render_html(
+        """
+        <div class="editorial-hero">
+            <div class="hero-kicker">Observatorio Estadístico · Bolivia 2003–2024</div>
+            <h1>Parque Automotor de Bolivia</h1>
+            <p class="hero-subtitle">
+                Estudio econométrico y predictivo sobre los nueve departamentos del país, integrando registros
+                oficiales del <strong>INE / RUAT</strong> y <strong>CEPALSTAT</strong>. Cada sección incluye
+                guías prácticas para que cualquier persona pueda interpretar de forma directa qué significan las
+                tendencias, los quiebres históricos y las proyecciones de los modelos.
             </p>
-            <div class="hero-badges">
-                <span class="hero-badge">Panel 2003–2024 (198 obs.)</span>
-                <span class="hero-badge">9 Departamentos Oficiales</span>
-                <span class="hero-badge">Conciliación TOTAL = 0.0 veh.</span>
-                <span class="hero-badge">Validación Temporal Sin Fuga</span>
-                <span class="hero-badge">14 Figuras Oficiales 300 DPI</span>
+            <div class="hero-meta-bar">
+                <span><strong>Cobertura:</strong> 2003–2024 (198 observaciones)</span>
+                <span><strong>Ámbito:</strong> 9 departamentos oficiales</span>
+                <span><strong>Auditoría:</strong> Conciliación nacional exacta (0.0 veh.)</span>
+                <span><strong>Archivo visual:</strong> 14 figuras oficiales en 300 DPI</span>
             </div>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
 def render_sidebar(df: pd.DataFrame) -> tuple[list[str], tuple[int, int], bool]:
-    """Construye la barra lateral con filtros globales y metadatos del proyecto."""
-    st.sidebar.markdown("## 🎛️ Filtros de Exploración")
-    st.sidebar.caption(
-        "Los filtros aplican a los KPIs, análisis temporal, comparativa departamental y tabla de datos."
+    """Construye la barra lateral sobria con los controles esenciales de filtrado."""
+    render_html(
+        """
+        <div class="sidebar-kicker">Panel de Control</div>
+        <div class="sidebar-title">Filtros de exploración</div>
+        <div class="sidebar-note">
+            Ajusta qué departamentos y qué rango de años quieres analizar. Todos los indicadores
+            superiores y gráficos interactivos responderán al instante.
+        </div>
+        """,
+        container=st.sidebar,
     )
 
     all_depts = sorted(df["departamento"].unique().tolist())
     preset = st.sidebar.radio(
-        "Selección rápida de región:",
-        options=["Todo el país (9)", "Solo Eje Troncal (3)", "Resto del país (6)", "Personalizado"],
+        "Bloque territorial",
+        options=["Todo el país (9)", "Eje Troncal (3)", "Resto del país (6)", "Selección libre"],
         index=0,
     )
 
     if preset == "Todo el país (9)":
-        default_depts = all_depts
-    elif preset == "Solo Eje Troncal (3)":
-        default_depts = [d for d in all_depts if d in EJE_TRONCAL]
+        selected_depts = all_depts
+        st.sidebar.caption("Incluye los 9 departamentos oficiales.")
+    elif preset == "Eje Troncal (3)":
+        selected_depts = [d for d in all_depts if d in EJE_TRONCAL]
+        st.sidebar.caption("Incluye: Santa Cruz, La Paz y Cochabamba.")
     elif preset == "Resto del país (6)":
-        default_depts = [d for d in all_depts if d not in EJE_TRONCAL]
+        selected_depts = [d for d in all_depts if d not in EJE_TRONCAL]
+        st.sidebar.caption("Incluye: Beni, Chuquisaca, Oruro, Pando, Potosí y Tarija.")
     else:
-        default_depts = all_depts
-
-    selected_depts = st.sidebar.multiselect(
-        "Departamentos:",
-        options=all_depts,
-        default=default_depts,
-    )
+        selected_depts = st.sidebar.multiselect(
+            "Departamentos incluidos",
+            options=all_depts,
+            default=all_depts,
+            placeholder="Elige uno o más departamentos",
+        )
 
     min_year = int(df["anio"].min())
     max_year = int(df["anio"].max())
     year_range = st.sidebar.slider(
-        "Rango de años:",
+        "Horizonte de análisis",
         min_value=min_year,
         max_value=max_year,
         value=(min_year, max_year),
         step=1,
     )
 
-    show_breaks = st.sidebar.checkbox(
-        "Mostrar quiebres 2011 y 2020 en gráficos",
+    show_breaks = st.sidebar.toggle(
+        "Destacar quiebres históricos (2011 y 2020)",
         value=True,
     )
 
-    st.sidebar.divider()
-    st.sidebar.markdown("### 📥 Descarga Rápida")
-    csv_bytes = df.to_csv(index=False).encode("utf-8")
-    st.sidebar.download_button(
-        label="Descargar panel completo (CSV)",
-        data=csv_bytes,
-        file_name="panel_parque_automotor.csv",
-        mime="text/csv",
-        width="stretch",
-    )
-
-    st.sidebar.divider()
-    st.sidebar.markdown("### ℹ️ Ficha Técnica")
-    st.sidebar.markdown(
+    render_html(
         """
-        - **Fuentes:** INE Bolivia (RUAT y Población) + CEPALSTAT (PIB departamental).
-        - **Cobertura:** 2003–2024 (22 años × 9 deptos.).
-        - **Mejor modelo Exp. A:** XGBoost (`MAPE 10.75%`).
-        - **Mejor modelo Exp. B:** Lasso (`MAPE 2.51%`) y Ridge (`MAE 2,671`).
-        """
+        <div class="sidebar-card">
+            <div style="font-size:0.7rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#114B47; margin-bottom:0.4rem;">
+                Referencia Rápida
+            </div>
+            <strong>Fuentes:</strong> INE Bolivia (RUAT y Población) y CEPALSTAT (PIB).<br>
+            <strong>Eje Troncal:</strong> Santa Cruz, La Paz y Cochabamba.<br>
+            <strong>Mejor modelo a 1 año:</strong> Regresión Lasso (error medio de solo 2.51%).
+        </div>
+        """,
+        container=st.sidebar,
     )
 
     return selected_depts, year_range, show_breaks
@@ -224,7 +693,7 @@ def render_kpis(
     start_year: int,
     end_year: int,
 ) -> None:
-    """Renderiza la franja superior con los 5 KPIs más relevantes del periodo seleccionado."""
+    """Renderiza las 5 tarjetas KPI editoriales del periodo y territorio activos."""
     agg = compute_national_series(df_filtered)
     row_start = agg.loc[agg["anio"] == start_year].iloc[0]
     row_end = agg.loc[agg["anio"] == end_year].iloc[0]
@@ -243,7 +712,6 @@ def render_kpis(
     pib_pc1 = float(row_end["pib_per_capita_usd"])
     pib_pc_pct = ((pib_pc1 / pib_pc0) - 1.0) * 100.0 if pib_pc0 > 0 else 0.0
 
-    # Participación del Eje Troncal en el total nacional del año final
     nat_end = df_full.loc[df_full["anio"] == end_year]
     eje_share_end = (
         nat_end.loc[nat_end["es_eje_troncal"] == 1, "vehiculos"].sum()
@@ -257,32 +725,44 @@ def render_kpis(
         * 100.0
     )
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    c1.metric(
-        label=f"Parque Automotor ({end_year})",
-        value=f"{int(round(v1)):,}",
-        delta=f"{mult:.2f}× vs. {start_year}" if n_years > 0 else "Año único",
-    )
-    c2.metric(
-        label=f"Motorización ({end_year})",
-        value=f"{mot1:.1f} / 1k hab.",
-        delta=f"{mot_diff:+.1f} vs. {start_year}" if n_years > 0 else "Año único",
-    )
-    c3.metric(
-        label=f"CAGR Vehículos ({start_year}–{end_year})",
-        value=f"{cagr:.2f}% anual" if not np.isnan(cagr) else "N/A",
-        delta=f"{int(round(v1 - v0)):+,} veh. netos" if n_years > 0 else None,
-    )
-    c4.metric(
-        label=f"Peso Eje Troncal ({end_year})",
-        value=f"{eje_share_end:.2f}%",
-        delta=f"{eje_share_end - eje_share_start:+.2f} pp vs. {start_year}" if n_years > 0 else None,
-    )
-    c5.metric(
-        label=f"PIB per Cápita ({end_year})",
-        value=f"${pib_pc1:,.0f} USD",
-        delta=f"{pib_pc_pct:+.1f}% vs. {start_year}" if n_years > 0 else None,
-    )
+    cards = [
+        (
+            f"Parque Automotor ({end_year})",
+            f"{int(round(v1)):,}",
+            f"{mult:.2f}× respecto a {start_year}" if n_years > 0 else "Corte anual único",
+            "",
+            "",
+        ),
+        (
+            f"Tasa de Motorización ({end_year})",
+            f"{mot1:.1f}",
+            f"{mot_diff:+.1f} veh. por 1,000 hab." if n_years > 0 else "veh. por 1,000 hab.",
+            "",
+            "",
+        ),
+        (
+            f"Crecimiento Anual ({start_year}–{end_year})",
+            f"{cagr:.2f}%" if not np.isnan(cagr) else "N/D",
+            f"{int(round(v1 - v0)):+,} vehículos nuevos" if n_years > 0 else "Requiere ≥ 2 años",
+            "",
+            "",
+        ),
+        (
+            f"Concentración Eje Troncal ({end_year})",
+            f"{eje_share_end:.2f}%",
+            f"{eje_share_end - eje_share_start:+.2f} pts frente a {start_year}" if n_years > 0 else "Sobre total nacional",
+            "accent",
+            "warm",
+        ),
+        (
+            f"PIB per Cápita ({end_year})",
+            f"${pib_pc1:,.0f}",
+            f"{pib_pc_pct:+.1f}% USD/hab. vs. {start_year}" if n_years > 0 else "USD por habitante",
+            "",
+            "",
+        ),
+    ]
+    render_cards_grid(cards, columns=5)
 
 
 def render_tab_overview(
@@ -292,21 +772,26 @@ def render_tab_overview(
     end_year: int,
     show_breaks: bool,
 ) -> None:
-    """Pestaña 1: Resumen ejecutivo, evolución temporal y quiebres estructurales."""
-    col_ctrl1, col_ctrl2 = st.columns([2, 1])
+    """Pestaña 1: Panorama histórico, crecimiento interanual y concentración regional."""
+    render_html('<div class="section-heading">Trayectoria histórica y dinámica nacional</div>')
+    render_html(
+        '<div class="section-sub">Observa cómo evolucionó la cantidad de vehículos año por año, cuándo ocurrieron saltos atípicos y cuánto concentra el Eje Troncal.</div>'
+    )
+
+    col_ctrl1, col_ctrl2 = st.columns([2.2, 1])
     metric_options = {
         "Vehículos registrados (unidades)": "vehiculos",
-        "Tasa de motorización (veh./1,000 hab.)": "tasa_motorizacion",
-        "PIB departamental (millones USD)": "pib_millones_usd",
-        "PIB per cápita (USD/hab.)": "pib_per_capita_usd",
+        "Tasa de motorización (vehículos por 1,000 habitantes)": "tasa_motorizacion",
+        "PIB departamental (millones de USD)": "pib_millones_usd",
+        "PIB per cápita (USD por habitante)": "pib_per_capita_usd",
     }
     selected_metric_label = col_ctrl1.selectbox(
-        "Indicador a visualizar en la evolución temporal:",
+        "Indicador de evolución temporal",
         options=list(metric_options.keys()),
         index=0,
     )
     metric_col = metric_options[selected_metric_label]
-    use_log = col_ctrl2.toggle("Escala logarítmica en eje Y", value=False)
+    use_log = col_ctrl2.toggle("Usar escala logarítmica en el eje vertical", value=False)
 
     fig_line = px.line(
         df_filtered,
@@ -320,14 +805,11 @@ def render_tab_overview(
             metric_col: selected_metric_label,
             "departamento": "Departamento",
         },
-        title=f"Evolución Departamental: {selected_metric_label} ({start_year}–{end_year})",
+        title=f"Evolución por departamento · {selected_metric_label} ({start_year}–{end_year})",
     )
-    fig_line.update_layout(
-        hovermode="x unified",
-        legend_title_text="Departamento",
-        height=440,
-        margin=dict(l=20, r=20, t=55, b=20),
-    )
+    fig_line.update_traces(line=dict(width=2.3), marker=dict(size=5))
+    style_editorial_figure(fig_line, height=450, has_legend=True)
+    fig_line.update_layout(hovermode="x unified")
     if use_log:
         fig_line.update_yaxes(type="log")
 
@@ -336,54 +818,81 @@ def render_tab_overview(
             fig_line.add_vline(
                 x=2011,
                 line_dash="dash",
-                line_color="#D97706",
-                annotation_text="2011: Nacionalización (Ley 133)",
+                line_color=COLOR_GOLD,
+                line_width=1.6,
+                annotation_text="2011 · Ley 133 (Nacionalización)",
                 annotation_position="top left",
+                annotation_font=dict(size=11, color=COLOR_GOLD),
             )
         if start_year <= 2020 <= end_year:
             fig_line.add_vline(
                 x=2020,
                 line_dash="dot",
-                line_color="#DC2626",
-                annotation_text="2020: COVID-19",
+                line_color=COLOR_ACCENT,
+                line_width=1.6,
+                annotation_text="2020 · Pandemia COVID-19",
                 annotation_position="top right",
+                annotation_font=dict(size=11, color=COLOR_ACCENT),
             )
 
-    st.plotly_chart(fig_line, width="stretch")
+    st.plotly_chart(fig_line, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Si la línea de un departamento sube más empinada",
+                "significa que ese territorio está sumando vehículos (o ingresos) mucho más rápido que los demás; fíjate cómo Santa Cruz cruza y supera a La Paz a partir de 2013.",
+            ),
+            (
+                "Si activas la escala logarítmica arriba a la derecha",
+                "evitas que los departamentos grandes aplasten visualmente a los pequeños: dos líneas con la misma inclinación significan que ambos crecen al mismo porcentaje anual.",
+            ),
+        ]
+    )
 
-    # Segunda fila: Crecimiento interanual + Participación Eje Troncal vs. Resto
-    c_left, c_right = st.columns(2)
+    c_left, c_right = st.columns(2, gap="medium")
 
     agg_sel = compute_national_series(df_filtered).dropna(subset=["crecimiento_interanual_pct"])
     bar_colors = [
-        "#D97706" if yr == 2011 else ("#DC2626" if yr == 2020 else "#1B4F72")
+        COLOR_GOLD if yr == 2011 else (COLOR_ACCENT if yr == 2020 else COLOR_PRIMARY)
         for yr in agg_sel["anio"]
     ]
+    max_yoy = float(agg_sel["crecimiento_interanual_pct"].max()) if not agg_sel.empty else 15.0
+    min_yoy = min(0.0, float(agg_sel["crecimiento_interanual_pct"].min()) * 1.15) if not agg_sel.empty else 0.0
+
     fig_yoy = go.Figure(
         go.Bar(
             x=agg_sel["anio"],
             y=agg_sel["crecimiento_interanual_pct"],
-            marker_color=bar_colors,
+            marker=dict(color=bar_colors, line=dict(width=0)),
             text=agg_sel["crecimiento_interanual_pct"].map(lambda v: f"{v:.1f}%"),
             textposition="outside",
-            hovertemplate=(
-                "<b>Año %{x}</b><br>"
-                "Crecimiento interanual: %{y:.2f}%<br>"
-                "<extra></extra>"
-            ),
+            cliponaxis=False,
+            textfont=dict(size=10, color=COLOR_MUTED),
+            hovertemplate="<b>Año %{x}</b><br>Variación interanual: %{y:.2f}%<extra></extra>",
         )
     )
     fig_yoy.update_layout(
-        title="Tasa de Crecimiento Interanual del Stock Vehicular (%)",
+        title="Variación interanual del parque automotor (%)",
         xaxis_title="Año",
-        yaxis_title="Variación interanual (%)",
-        height=390,
-        margin=dict(l=20, r=20, t=55, b=20),
-        showlegend=False,
+        yaxis_title="Crecimiento anual (%)",
     )
-    c_left.plotly_chart(fig_yoy, width="stretch")
+    style_editorial_figure(fig_yoy, height=395, has_legend=False)
+    fig_yoy.update_yaxes(range=[min_yoy, max_yoy * 1.22])
+    c_left.plotly_chart(fig_yoy, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Si una barra es muy alta (como el 12.7% en 2011, en dorado)",
+                "significa que ese año hubo un salto extraordinario de registros —en 2011 entraron más de 121 mil autos por la nacionalización—.",
+            ),
+            (
+                "Si una barra es más baja (como el 4.8% en 2020, en terracota)",
+                "significa que la entrada de vehículos nuevos se frenó, pero mientras sea mayor a 0% el total de autos en las calles siguió aumentando.",
+            ),
+        ],
+        container=c_left,
+    )
 
-    # Participación Eje Troncal vs Resto (sobre panel nacional en el rango elegido)
     df_range_full = df_full.loc[df_full["anio"].between(start_year, end_year)]
     reg_agg = (
         df_range_full.groupby(["anio", "region"], as_index=False)["vehiculos"]
@@ -395,29 +904,37 @@ def render_tab_overview(
         x="anio",
         y="vehiculos",
         color="region",
-        color_discrete_map={"Eje Troncal": "#1B4F72", "Resto del País": "#38BDF8"},
-        labels={"anio": "Año", "vehiculos": "Vehículos", "region": "Bloque Regional"},
-        title="Concentración Nacional: Eje Troncal vs. Resto del País",
+        color_discrete_map={"Eje Troncal": COLOR_PRIMARY, "Resto del País": "#C9B99B"},
+        labels={"anio": "Año", "vehiculos": "Vehículos registrados", "region": ""},
+        title="Participación nacional · Eje Troncal frente al Resto del país",
     )
-    fig_area.update_layout(
-        hovermode="x unified",
-        height=390,
-        margin=dict(l=20, r=20, t=55, b=20),
+    style_editorial_figure(fig_area, height=395, has_legend=True)
+    fig_area.update_layout(hovermode="x unified")
+    c_right.plotly_chart(fig_area, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Si el área verde oscura domina casi todo el gráfico",
+                "significa que Santa Cruz, La Paz y Cochabamba concentran juntos cerca de 8 de cada 10 vehículos del país.",
+            ),
+            (
+                "Como la proporción entre ambas franjas apenas cambia en 22 años",
+                "significa que aunque el resto de Bolivia creció mucho, el peso estructural del eje central sigue intacto (~79.7%).",
+            ),
+        ],
+        container=c_right,
     )
-    c_right.plotly_chart(fig_area, width="stretch")
 
-    st.markdown(
+    render_html(
         """
-        <div class="insight-box">
-            <strong>Síntesis de Hallazgos Clave (2003–2024):</strong>
-            El parque automotor nacional se multiplicó por <strong>5.82×</strong> (de 443,888 a 2,583,283 vehículos;
-            CAGR nacional de <strong>8.75%</strong>). El <strong>Eje Troncal</strong> concentra el <strong>79.72%</strong>
-            del parque en 2024, con Santa Cruz (937,799 veh.) desplazando a La Paz (579,504 veh.).
-            Se verifican dos quiebres históricos nítidos: el salto de <strong>2011 (+12.67%)</strong> por la
-            Ley N° 133 de nacionalización vehicular y la desaceleración de <strong>2020 (+4.75%)</strong> por la pandemia.
+        <div class="editorial-callout">
+            <strong>Conclusión general del panorama (2003–2024):</strong>
+            Bolivia pasó de <strong>443,888 a 2,583,283 vehículos</strong> (casi 6 veces más en dos décadas).
+            Esto se traduce en mayor presión sobre vías, combustibles y transporte urbano, especialmente en el
+            Eje Troncal, donde hoy circula aproximadamente <strong>1 vehículo por cada 4 habitantes</strong> en
+            Santa Cruz y Cochabamba.
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
 
@@ -426,9 +943,14 @@ def render_tab_departments(
     start_year: int,
     end_year: int,
 ) -> None:
-    """Pestaña 2: Análisis departamental, CAGR, motorización vs. PIB per cápita."""
+    """Pestaña 2: Crecimiento compuesto, motorización y relación con PIB per cápita."""
+    render_html('<div class="section-heading">Contraste territorial y estructura económica</div>')
+    render_html(
+        '<div class="section-sub">No es lo mismo tener muchos autos por tener mucha población que tener muchos autos por persona. Aquí se separan ambos efectos.</div>'
+    )
+
     cagr_df = compute_cagr_table(df_filtered, start_year, end_year)
-    c_left, c_right = st.columns(2)
+    c_left, c_right = st.columns(2, gap="medium")
 
     if end_year > start_year:
         cagr_sorted = cagr_df.sort_values("CAGR Vehículos (%)", ascending=True)
@@ -439,21 +961,30 @@ def render_tab_departments(
             color="Región",
             orientation="h",
             text=cagr_sorted["CAGR Vehículos (%)"].map(lambda v: f"{v:.2f}%"),
-            color_discrete_map={"Eje Troncal": "#1B4F72", "Resto del País": "#0EA5E9"},
-            title=f"Ranking de Crecimiento Compuesto Anual — CAGR ({start_year}–{end_year})",
+            color_discrete_map={"Eje Troncal": COLOR_PRIMARY, "Resto del País": "#C28B5B"},
+            title=f"Velocidad de crecimiento anual — CAGR ({start_year}–{end_year})",
         )
-        fig_cagr.update_traces(textposition="outside")
-        fig_cagr.update_layout(
-            height=420,
-            margin=dict(l=20, r=40, t=55, b=20),
-            xaxis_title="CAGR (% anual)",
-            yaxis_title="",
+        fig_cagr.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
+        style_editorial_figure(fig_cagr, height=430, has_legend=True)
+        fig_cagr.update_layout(xaxis_title="Crecimiento anual compuesto (%)", yaxis_title="")
+        fig_cagr.update_xaxes(range=[0, float(cagr_sorted["CAGR Vehículos (%)"].max()) * 1.22])
+        c_left.plotly_chart(fig_cagr, width="stretch", config=PLOTLY_CONFIG)
+        render_chart_guide(
+            [
+                (
+                    "Si ves un porcentaje muy alto como Pando (32.5% anual)",
+                    "significa que se multiplicó muy rápido porque empezó casi desde cero (solo 28 autos registrados en 2003), no que hoy tenga más vehículos que Santa Cruz.",
+                ),
+                (
+                    "Dentro de los departamentos grandes",
+                    "que Santa Cruz ronde el 10% anual sostenido durante 21 años explica por qué pasó a liderar el parque nacional.",
+                ),
+            ],
+            container=c_left,
         )
-        c_left.plotly_chart(fig_cagr, width="stretch")
     else:
-        c_left.info("Selecciona un rango de al menos 2 años en la barra lateral para calcular la CAGR.")
+        c_left.info("Selecciona un horizonte de al menos dos años en la barra lateral para calcular la CAGR.")
 
-    # Contraste volumen vs motorización en el año final
     mot_sorted = cagr_df.sort_values(f"Motorización ({end_year})", ascending=True)
     fig_mot = px.bar(
         mot_sorted,
@@ -462,28 +993,42 @@ def render_tab_departments(
         color="Región",
         orientation="h",
         text=mot_sorted[f"Motorización ({end_year})"].map(lambda v: f"{v:.1f}"),
-        color_discrete_map={"Eje Troncal": "#0F766E", "Resto del País": "#64748B"},
-        title=f"Tasa de Motorización ({end_year}) — Vehículos por cada 1,000 hab.",
+        color_discrete_map={"Eje Troncal": COLOR_PRIMARY, "Resto del País": COLOR_ACCENT},
+        title=f"Tasa de motorización en {end_year} (vehículos por 1,000 hab.)",
     )
-    fig_mot.update_traces(textposition="outside")
-    fig_mot.update_layout(
-        height=420,
-        margin=dict(l=20, r=40, t=55, b=20),
-        xaxis_title="Vehículos / 1,000 habitantes",
-        yaxis_title="",
+    fig_mot.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
+    style_editorial_figure(fig_mot, height=430, has_legend=True)
+    fig_mot.update_layout(xaxis_title="Vehículos por cada 1,000 habitantes", yaxis_title="")
+    fig_mot.update_xaxes(range=[0, float(mot_sorted[f"Motorización ({end_year})"].max()) * 1.2])
+    c_right.plotly_chart(fig_mot, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Si un departamento marca 250 vehículos por 1,000 habitantes",
+                "significa en términos sencillos que existe 1 vehículo por cada 4 personas (como ocurre en Santa Cruz y Cochabamba en 2024).",
+            ),
+            (
+                "Si Tarija y Oruro aparecen por encima de La Paz",
+                "significa que aunque tienen menos autos en total, en proporción a su población cuentan con mayor densidad vehicular por persona.",
+            ),
+        ],
+        container=c_right,
     )
-    c_right.plotly_chart(fig_mot, width="stretch")
 
-    # Scatter interactivo PIB per cápita vs Tasa de motorización
-    st.markdown("### Relación Economía vs. Motorización por Departamento")
+    render_html('<div class="section-heading" style="margin-top:0.4rem;">Ingreso por habitante frente a motorización</div>')
     snap_year = st.slider(
-        "Año de corte para el gráfico de burbujas:",
+        "Elige el año que deseas inspeccionar en el mapa de burbujas",
         min_value=start_year,
         max_value=end_year,
         value=end_year,
         key="bubble_year_slider",
     )
     df_snap = df_filtered.loc[df_filtered["anio"] == snap_year].copy()
+    x_min, x_max = float(df_snap["pib_per_capita_usd"].min()), float(df_snap["pib_per_capita_usd"].max())
+    y_min, y_max = float(df_snap["tasa_motorizacion"].min()), float(df_snap["tasa_motorizacion"].max())
+    x_pad = max((x_max - x_min) * 0.14, 200.0)
+    y_pad = max((y_max - y_min) * 0.18, 20.0)
+
     fig_bubble = px.scatter(
         df_snap,
         x="pib_per_capita_usd",
@@ -491,8 +1036,8 @@ def render_tab_departments(
         size="vehiculos",
         color="region",
         text="departamento",
-        size_max=58,
-        color_discrete_map={"Eje Troncal": "#1B4F72", "Resto del País": "#F59E0B"},
+        size_max=54,
+        color_discrete_map={"Eje Troncal": COLOR_PRIMARY, "Resto del País": COLOR_ACCENT},
         hover_data={
             "vehiculos": ":,",
             "poblacion": ":,",
@@ -501,17 +1046,38 @@ def render_tab_departments(
             "tasa_motorizacion": ":.1f",
         },
         labels={
-            "pib_per_capita_usd": "PIB per Cápita (USD / habitante)",
-            "tasa_motorizacion": "Tasa de Motorización (veh. / 1,000 hab.)",
-            "region": "Bloque Regional",
+            "pib_per_capita_usd": "PIB per cápita (USD por habitante)",
+            "tasa_motorizacion": "Tasa de motorización (vehículos / 1,000 hab.)",
+            "region": "",
         },
-        title=f"PIB per Cápita vs. Tasa de Motorización ({snap_year}) — Tamaño = Parque Total",
+        title=f"PIB per cápita frente a motorización ({snap_year}) · El tamaño del círculo indica el parque total",
     )
-    fig_bubble.update_traces(textposition="top center")
-    fig_bubble.update_layout(height=440, margin=dict(l=20, r=20, t=55, b=20))
-    st.plotly_chart(fig_bubble, width="stretch")
+    fig_bubble.update_traces(
+        textposition="top center",
+        cliponaxis=False,
+        textfont=dict(size=11, color=COLOR_INK),
+        marker=dict(opacity=0.86, line=dict(width=1.3, color="#FFFFFF")),
+    )
+    style_editorial_figure(fig_bubble, height=440, has_legend=True)
+    fig_bubble.update_xaxes(range=[max(0.0, x_min - x_pad), x_max + x_pad])
+    fig_bubble.update_yaxes(range=[max(0.0, y_min - y_pad * 0.6), y_max + y_pad])
+    st.plotly_chart(fig_bubble, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Más a la derecha significa mayor ingreso económico por persona",
+                "y más arriba significa más vehículos por cada 1,000 habitantes. Ver que los puntos suben en diagonal confirma que a mayor ingreso, mayor motorización.",
+            ),
+            (
+                "El tamaño de la burbuja representa cuántos vehículos totales hay",
+                "por eso Tarija aparece muy a la derecha y arriba (alto PIB per cápita y alta motorización) pero con un círculo más pequeño que Santa Cruz o La Paz.",
+            ),
+        ]
+    )
 
-    st.markdown(f"### Tabla Comparativa Departamental ({start_year}–{end_year})")
+    render_html(
+        f'<div class="section-heading" style="margin-top:0.4rem;">Cuadro resumen por departamento ({start_year}–{end_year})</div>'
+    )
     st.dataframe(
         cagr_df,
         width="stretch",
@@ -524,7 +1090,9 @@ def render_tab_departments(
             "CAGR Motorización (%)": st.column_config.NumberColumn(format="%.2f%%"),
             f"Motorización ({end_year})": st.column_config.NumberColumn(format="%.1f"),
             f"Población ({end_year})": st.column_config.NumberColumn(format="%,d"),
-            f"PIB ({end_year}, M USD)": st.column_config.NumberColumn(format="$%,.1f M"),
+            f"PIB ({end_year}, M USD)": st.column_config.NumberColumn(
+                f"PIB ({end_year}, mill. USD)", format="$%,.1f"
+            ),
             f"PIB per Cápita ({end_year}, USD)": st.column_config.NumberColumn(format="$%,.0f"),
             "Participación (%)": st.column_config.NumberColumn(format="%.2f%%"),
         },
@@ -532,26 +1100,27 @@ def render_tab_departments(
 
 
 def render_tab_modeling(df_full: pd.DataFrame) -> None:
-    """Pestaña 3: Benchmarks de los Experimentos A y B, diagnóstico y simulador 2025."""
-    st.markdown(
+    """Pestaña 3: Evaluación de modelos en Experimentos A y B y simulador 2025."""
+    render_html('<div class="section-heading">Evaluación de modelos predictivos y explicativos</div>')
+    render_html(
         """
-        <div class="insight-box">
-            <strong>Protocolo de Validación Temporal Estricta (sin <em>data leakage</em>):</strong>
-            Los modelos se entrenan exclusivamente con el histórico hasta <strong>2020</strong> y se evalúan
-            fuera de muestra en <strong>2021–2024</strong> (36 observaciones). La selección de hiperparámetros usa
-            <code>PanelTimeSeriesSplit</code> por años completos optimizando <code>MAPE (%)</code>.
+        <div class="editorial-callout">
+            <strong>¿Cómo se pusieron a prueba los modelos?</strong>
+            Se les enseñó únicamente la historia entre <strong>2003 y 2020</strong> y luego se les pidió adivinar
+            los años <strong>2021 a 2024</strong> sin haberlos visto nunca. El indicador clave es el
+            <strong>MAPE (%)</strong>: indica en qué porcentaje se equivoca el modelo en promedio (mientras más cerca
+            de <strong>0%</strong>, más exacto es; y el <strong>R²</strong> mientras más cerca de <strong>1.000</strong>, mejor ajuste tiene).
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
     benchmarks = load_modeling_benchmarks()
 
     exp_choice = st.radio(
-        "Selecciona el experimento a inspeccionar:",
+        "Elige qué experimento deseas analizar",
         options=[
-            "Experimento B — Predictivo a 1 Año (con vehiculos_lag1)",
-            "Experimento A — Explicativo / Estructural (sin lag)",
+            "Experimento B — Predictivo a 1 año (usa cuántos autos había el año anterior)",
+            "Experimento A — Explicativo estructural (solo usa población, PIB y año, sin año previo)",
         ],
         horizontal=True,
     )
@@ -559,19 +1128,54 @@ def render_tab_modeling(df_full: pd.DataFrame) -> None:
     exp_bundle = benchmarks[exp_key]
     res = exp_bundle["result"]
     df_test = exp_bundle["test"]
-    metrics_df = res.metrics_table.copy()
 
-    # Resumen del modelo ganador
-    best_row = metrics_df.iloc[0]
-    m1, m2, m3, m4 = st.columns(4)
-    m1.metric("Modelo Ganador (MAPE)", str(best_row["Modelo"]))
-    m2.metric("Test MAPE (%)", f"{best_row['Test_MAPE_pct']:.2f}%", delta=f"CV: {best_row['CV_MAPE_pct']:.2f}%")
-    m3.metric("Test R²", f"{best_row['Test_R2']:.4f}", delta=f"R² Adj: {best_row['Test_R2_Adj']:.4f}")
-    m4.metric("Test MAE / RMSE", f"{best_row['Test_MAE']:,.0f}", delta=f"RMSE: {best_row['Test_RMSE']:,.0f}")
+    metrics_raw = res.metrics_table.copy()
+    metrics_view = metrics_raw.copy()
+    metrics_view["Modelo_ES"] = metrics_view["Modelo"].map(format_model_name)
 
-    st.markdown("#### Comparativa Completa de Modelos (Test 2021–2024)")
+    best_row = metrics_raw.iloc[0]
+    best_name_es = format_model_name(str(best_row["Modelo"]))
+
+    render_cards_grid(
+        [
+            (
+                "Modelo más preciso (menor MAPE)",
+                best_name_es,
+                "Ganador en prueba 2021–2024",
+                "",
+                "",
+            ),
+            (
+                "Error porcentual medio (MAPE)",
+                f"{best_row['Test_MAPE_pct']:.2f}%",
+                f"En validación previa: {best_row['CV_MAPE_pct']:.2f}%",
+                "accent",
+                "warm",
+            ),
+            (
+                "Ajuste global (R² en prueba)",
+                f"{best_row['Test_R2']:.4f}",
+                f"R² ajustado: {best_row['Test_R2_Adj']:.4f}",
+                "",
+                "",
+            ),
+            (
+                "Error absoluto medio (MAE)",
+                f"{best_row['Test_MAE']:,.0f} veh.",
+                f"RMSE: {best_row['Test_RMSE']:,.0f} veh.",
+                "",
+                "",
+            ),
+        ],
+        columns=4,
+    )
+
+    render_html('<div class="section-heading" style="margin-top:0.4rem;">Tabla comparativa de los 7 modelos (2021–2024)</div>')
+    render_html(
+        '<div class="section-sub">Ordenados del más preciso al menos preciso según su error porcentual MAPE (%). Nota cómo los modelos con escala logarítmica fallan al final de la tabla (errores mayores al 90%).</div>'
+    )
     display_cols = [
-        "Modelo",
+        "Modelo_ES",
         "CV_MAPE_pct",
         "Train_R2",
         "Test_R2",
@@ -581,117 +1185,164 @@ def render_tab_modeling(df_full: pd.DataFrame) -> None:
         "Test_MAPE_pct",
     ]
     st.dataframe(
-        metrics_df[display_cols],
+        metrics_view[display_cols],
         width="stretch",
         hide_index=True,
         column_config={
-            "CV_MAPE_pct": st.column_config.NumberColumn("CV MAPE (%)", format="%.2f%%"),
-            "Train_R2": st.column_config.NumberColumn("Train R²", format="%.3f"),
-            "Test_R2": st.column_config.NumberColumn("Test R²", format="%.3f"),
-            "Test_R2_Adj": st.column_config.NumberColumn("Test R² Adj.", format="%.3f"),
-            "Test_MAE": st.column_config.NumberColumn("Test MAE (veh.)", format="%,.0f"),
-            "Test_RMSE": st.column_config.NumberColumn("Test RMSE (veh.)", format="%,.0f"),
-            "Test_MAPE_pct": st.column_config.NumberColumn("Test MAPE (%)", format="%.2f%%"),
+            "Modelo_ES": st.column_config.TextColumn("Modelo"),
+            "CV_MAPE_pct": st.column_config.NumberColumn("MAPE Validación (%)", format="%.2f%%"),
+            "Train_R2": st.column_config.NumberColumn("R² Entrenamiento", format="%.3f"),
+            "Test_R2": st.column_config.NumberColumn("R² Prueba", format="%.3f"),
+            "Test_R2_Adj": st.column_config.NumberColumn("R² Ajustado", format="%.3f"),
+            "Test_MAE": st.column_config.NumberColumn("MAE Prueba (veh.)", format="%,.0f"),
+            "Test_RMSE": st.column_config.NumberColumn("RMSE Prueba (veh.)", format="%,.0f"),
+            "Test_MAPE_pct": st.column_config.NumberColumn("MAPE Prueba (%)", format="%.2f%%"),
         },
     )
 
-    # Selección de modelo específico para gráficos interactivos Real vs Predicho y error por depto
-    model_names = metrics_df["Modelo"].tolist()
-    selected_model = st.selectbox(
-        "Inspeccionar predicciones y errores por departamento para el modelo:",
-        options=model_names,
+    raw_model_names = metrics_raw["Modelo"].tolist()
+    label_to_raw = {format_model_name(m): m for m in raw_model_names}
+    selected_label = st.selectbox(
+        "Selecciona un modelo para ver sus aciertos y errores en detalle",
+        options=list(label_to_raw.keys()),
         index=0,
         key=f"model_select_{exp_key}",
     )
+    selected_model = label_to_raw[selected_label]
 
     y_pred_test = res.test_predictions[selected_model]
     pred_df = df_test[["departamento", "anio", "vehiculos"]].copy()
     pred_df["predicho"] = y_pred_test
-    pred_df["error_pct"] = ((pred_df["predicho"] - pred_df["vehiculos"]) / pred_df["vehiculos"]) * 100.0
-
     dept_err_df = evaluate_by_department(df_test, y_pred_test)
 
-    c_p1, c_p2 = st.columns(2)
-    max_val = float(max(pred_df["vehiculos"].max(), pred_df["predicho"].max())) * 1.05
+    c_p1, c_p2 = st.columns(2, gap="medium")
+    max_val = float(max(pred_df["vehiculos"].max(), pred_df["predicho"].max())) * 1.08
     fig_rvp = px.scatter(
         pred_df,
         x="vehiculos",
         y="predicho",
         color="departamento",
-        symbol="anio",
+        hover_data={"anio": True, "vehiculos": ":,", "predicho": ":,.0f"},
         color_discrete_map=DEPT_PALETTE,
         labels={
-            "vehiculos": "Vehículos Reales (Test 2021–2024)",
-            "predicho": f"Vehículos Predichos ({selected_model})",
+            "vehiculos": "Vehículos reales (2021–2024)",
+            "predicho": "Vehículos estimados",
             "departamento": "Departamento",
+            "anio": "Año",
         },
-        title=f"Real vs. Predicho (2021–2024) — {selected_model}",
+        title=f"Real frente a estimado · {selected_label}",
     )
+    fig_rvp.update_traces(marker=dict(size=9, opacity=0.88, line=dict(width=1, color="#FFFFFF")))
     fig_rvp.add_shape(
         type="line",
         x0=0,
         y0=0,
         x1=max_val,
         y1=max_val,
-        line=dict(color="#64748B", dash="dash"),
+        line=dict(color=COLOR_MUTED, dash="dash", width=1.4),
     )
-    fig_rvp.update_layout(height=420, margin=dict(l=20, r=20, t=55, b=20))
-    c_p1.plotly_chart(fig_rvp, width="stretch")
+    style_editorial_figure(fig_rvp, height=465, has_legend=True)
+    fig_rvp.update_layout(margin=dict(l=36, r=28, t=56, b=118))
+    c_p1.plotly_chart(fig_rvp, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "La línea punteada diagonal es la perfección",
+                "si un punto cae justo encima de esa línea, el modelo clavó la cantidad exacta de vehículos reales de ese año.",
+            ),
+            (
+                "Si los puntos caen por debajo de la diagonal",
+                "significa que el modelo se quedó corto (subestimó); si quedan por encima, exageró la cifra (sobreestimó).",
+            ),
+        ],
+        container=c_p1,
+    )
 
+    err_sorted = dept_err_df.sort_values("MAPE_pct", ascending=True)
     fig_err = px.bar(
-        dept_err_df.sort_values("MAPE_pct", ascending=True),
+        err_sorted,
         x="MAPE_pct",
         y="departamento",
         orientation="h",
-        text=dept_err_df.sort_values("MAPE_pct", ascending=True)["MAPE_pct"].map(lambda v: f"{v:.2f}%"),
+        text=err_sorted["MAPE_pct"].map(lambda v: f"{v:.2f}%"),
         color="MAPE_pct",
-        color_continuous_scale="Tealgrn",
-        labels={"MAPE_pct": "MAPE (%)", "departamento": ""},
-        title=f"Error Porcentual (MAPE %) por Departamento — {selected_model}",
+        color_continuous_scale=[[0.0, "#114B47"], [0.55, "#B88628"], [1.0, "#C2572D"]],
+        labels={"MAPE_pct": "Error porcentual medio — MAPE (%)", "departamento": ""},
+        title=f"Error MAPE (%) por departamento · {selected_label}",
     )
-    fig_err.update_traces(textposition="outside")
-    fig_err.update_layout(height=420, margin=dict(l=20, r=40, t=55, b=20), coloraxis_showscale=False)
-    c_p2.plotly_chart(fig_err, width="stretch")
+    fig_err.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
+    style_editorial_figure(fig_err, height=430, has_legend=False)
+    fig_err.update_layout(coloraxis_showscale=False)
+    fig_err.update_xaxes(range=[0, max(float(err_sorted["MAPE_pct"].max()) * 1.24, 1.0)])
+    c_p2.plotly_chart(fig_err, width="stretch", config=PLOTLY_CONFIG)
+    render_chart_guide(
+        [
+            (
+                "Mientras más corta y verde sea la barra, mejor",
+                "por ejemplo, un 0.42% en Santa Cruz significa que el modelo se equivoca por menos de 5 autos por cada 1,000 reales.",
+            ),
+            (
+                "Si una barra pasa del 20% o 30% (en tono terracota)",
+                "significa que ese modelo tiene dificultades para ajustarse a la escala particular de ese departamento.",
+            ),
+        ],
+        container=c_p2,
+    )
 
-    # Coeficientes estandarizados si el modelo es lineal
     if selected_model in {"OLS", "Ridge", "Lasso"}:
-        with st.expander(f"Ver coeficientes estandarizados del modelo {selected_model}"):
-            coef_df = extract_linear_coefficients(res.fitted_models[selected_model])
+        with st.expander(f"Ver qué variables pesan más dentro de {selected_label} (coeficientes estandarizados)"):
+            coef_df = extract_linear_coefficients(res.fitted_models[selected_model]).copy()
+            coef_df["variable_es"] = coef_df["variable"].map(format_feature_name)
+            top_coef = coef_df.head(12).sort_values("coeficiente")
             fig_coef = px.bar(
-                coef_df.head(12).sort_values("coeficiente"),
+                top_coef,
                 x="coeficiente",
-                y="variable",
+                y="variable_es",
                 orientation="h",
                 color="coeficiente",
-                color_continuous_scale="RdBu",
+                color_continuous_scale=[[0.0, COLOR_ACCENT], [0.5, "#E8E3D9"], [1.0, COLOR_PRIMARY]],
                 color_continuous_midpoint=0,
-                title=f"Principales Coeficientes Estandarizados ({selected_model})",
+                labels={"coeficiente": "Impacto relativo (coeficiente estandarizado)", "variable_es": ""},
+                title=f"Factores con mayor peso en la fórmula · {selected_label}",
             )
-            fig_coef.update_layout(height=360, margin=dict(l=20, r=20, t=45, b=20))
-            st.plotly_chart(fig_coef, width="stretch")
+            style_editorial_figure(fig_coef, height=370, has_legend=False)
+            fig_coef.update_layout(coloraxis_showscale=False)
+            st.plotly_chart(fig_coef, width="stretch", config=PLOTLY_CONFIG)
+            render_chart_guide(
+                [
+                    (
+                        "Si la barra va hacia la derecha (verde, positiva)",
+                        "significa que cuando ese factor sube (por ejemplo el PIB o el parque previo), la cantidad de vehículos estimados sube.",
+                    ),
+                    (
+                        "Si la barra va hacia la izquierda (terracota, negativa) o vale 0",
+                        "significa que ajusta el nivel base hacia abajo, o bien que el modelo Lasso la puso en 0 por ser innecesaria.",
+                    ),
+                ]
+            )
 
     st.divider()
-    st.markdown("### 🔮 Simulador Interactivo de Proyección a 1 Año (Escenario 2025)")
-    st.caption(
-        "Simulación ilustrativa a partir de los datos reales de 2024 usando los modelos ganadores del estudio: "
-        "Lasso (Experimento B, MAPE 2.51%) y XGBoost (Experimento A, MAPE 10.75%)."
+    render_html('<div class="section-heading">Simulador práctico de proyección para 2025</div>')
+    render_html(
+        '<div class="section-sub">Mueve los controles para ensayar qué pasaría con el parque automotor de un departamento en 2025 según cuánto crezcan su economía (PIB) y su población.</div>'
     )
 
-    sim_c1, sim_c2, sim_c3 = st.columns(3)
+    sim_c1, sim_c2, sim_c3 = st.columns(3, gap="medium")
+    all_depts = sorted(df_full["departamento"].unique().tolist())
     sim_dept = sim_c1.selectbox(
-        "Departamento a proyectar:",
-        options=sorted(df_full["departamento"].unique().tolist()),
-        index=sorted(df_full["departamento"].unique().tolist()).index("Santa Cruz"),
+        "Departamento a simular",
+        options=all_depts,
+        index=all_depts.index("Santa Cruz"),
     )
     pib_growth = sim_c2.slider(
-        "Variación proyectada del PIB 2025 (%):",
+        "Cambio supuesto del PIB en 2025 (%)",
         min_value=-10.0,
         max_value=15.0,
         value=3.0,
         step=0.5,
     )
     pop_growth = sim_c3.slider(
-        "Variación proyectada de Población 2025 (%):",
+        "Cambio supuesto de población en 2025 (%)",
         min_value=0.0,
         max_value=5.0,
         value=1.5,
@@ -731,72 +1382,101 @@ def render_tab_modeling(df_full: pd.DataFrame) -> None:
     delta_pct_b = (delta_veh_b / sim_lag1) * 100.0
     sim_mot_2025 = (pred_2025_b / sim_pob) * 1000.0
 
-    sc1, sc2, sc3, sc4 = st.columns(4)
-    sc1.metric(f"Base Real 2024 ({sim_dept})", f"{int(round(sim_lag1)):,} veh.")
-    sc2.metric(
-        f"Proyección 2025 ({best_b_name} — Exp. B)",
-        f"{int(round(pred_2025_b)):,} veh.",
-        delta=f"{delta_veh_b:+,.0f} ({delta_pct_b:+.2f}%)",
+    render_cards_grid(
+        [
+            (
+                f"Cierre real 2024 · {sim_dept}",
+                f"{int(round(sim_lag1)):,} veh.",
+                f"Motorización 2024: {float(base_2024['tasa_motorizacion']):.1f} / 1,000 hab.",
+                "",
+                "",
+            ),
+            (
+                f"Proyección 2025 · {format_model_name(best_b_name)}",
+                f"{int(round(pred_2025_b)):,} veh.",
+                f"{delta_veh_b:+,.0f} veh. ({delta_pct_b:+.2f}% vs. 2024)",
+                "",
+                "",
+            ),
+            (
+                "Motorización proyectada 2025",
+                f"{sim_mot_2025:.1f}",
+                f"{sim_mot_2025 - float(base_2024['tasa_motorizacion']):+.1f} veh. por 1,000 hab.",
+                "",
+                "",
+            ),
+            (
+                f"Comparación sin año previo · {format_model_name(best_a_name)}",
+                f"{int(round(pred_2025_a)):,} veh.",
+                "Modelo estructural de árboles (acotado a 2020)",
+                "accent",
+                "warm",
+            ),
+        ],
+        columns=4,
     )
-    sc3.metric(
-        "Motorización Estimada 2025",
-        f"{sim_mot_2025:.1f} / 1k hab.",
-        delta=f"{sim_mot_2025 - float(base_2024['tasa_motorizacion']):+.1f} vs. 2024",
-    )
-    sc4.metric(
-        f"Referencia Estructural ({best_a_name} — Exp. A)",
-        f"{int(round(pred_2025_a)):,} veh.",
-        help="Sin rezago autorregresivo; los modelos de árboles no extrapolan más allá del rango de entrenamiento.",
+    render_chart_guide(
+        [
+            (
+                "¿Cuál cifra debo tomar como pronóstico principal para 2025?",
+                f"La segunda tarjeta ({format_model_name(best_b_name)}), porque parte del parque real de 2024 y demostró apenas 2.51% de error en prueba.",
+            ),
+            (
+                "¿Por qué la cuarta tarjeta (XGBoost) da un número menor en departamentos grandes?",
+                "Porque los modelos basados en árboles no extrapolan tendencias nuevas más allá del máximo que vieron al entrenarse (año 2020); se incluye justamente para ilustrar en vivo ese hallazgo clave del estudio.",
+            ),
+        ]
     )
 
 
 def render_figure_card(fig_spec: FigureSpec) -> None:
-    """Renderiza una tarjeta con título, contexto analítico, imagen 300 DPI y botón de descarga."""
-    st.markdown(
+    """Renderiza una tarjeta curada de la galería oficial con guía clara y descarga 300 DPI."""
+    badge_cls = "eda" if fig_spec.category == "EDA y Diagnóstico" else "mod"
+    render_html(
         f"""
-        <div class="figure-card-header">
-            <span class="phase-pill">{fig_spec.phase} · {fig_spec.category}</span>
-            <h4 style="margin: 0.15rem 0 0.35rem 0; color: #0F172A;">{fig_spec.title}</h4>
-            <p style="margin: 0 0 0.35rem 0; color: #334155; font-size: 0.9rem;">{fig_spec.description}</p>
-            <p style="margin: 0; color: #1B4F72; font-size: 0.88rem;"><strong>Hallazgo clave:</strong> {fig_spec.highlight}</p>
+        <div class="gallery-card">
+            <span class="phase-badge {badge_cls}">{html.escape(fig_spec.phase)} · {html.escape(fig_spec.category)}</span>
+            <div class="gallery-title">{html.escape(fig_spec.title)}</div>
+            <p class="gallery-desc">{html.escape(fig_spec.description)}</p>
+            <p class="gallery-how"><strong>Cómo leerlo:</strong> {html.escape(fig_spec.how_to_read)}</p>
+            <p class="gallery-highlight"><strong>Qué significa en Bolivia:</strong> {html.escape(fig_spec.highlight)}</p>
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
-    st.image(str(fig_spec.path), caption=fig_spec.filename, width="stretch")
+    st.image(str(fig_spec.path), width="stretch")
 
     img_bytes = fig_spec.path.read_bytes()
     st.download_button(
-        label=f"⬇️ Descargar PNG 300 DPI ({fig_spec.filename})",
+        label="Descargar en alta resolución (PNG · 300 DPI)",
         data=img_bytes,
         file_name=fig_spec.filename,
         mime="image/png",
         key=f"dl_{fig_spec.filename}",
     )
-    st.markdown("<div style='margin-bottom: 1.2rem;'></div>", unsafe_allow_html=True)
+    render_html("<div style='margin-bottom: 1.35rem;'></div>")
 
 
 def render_tab_gallery() -> None:
-    """Pestaña 4: Galería oficial con las 14 figuras existentes en reports/figures/."""
+    """Pestaña 4: Galería curada con los 14 gráficos oficiales generados por el proyecto."""
     figures = get_available_figures()
     eda_count = sum(1 for f in figures if f.category == "EDA y Diagnóstico")
     mod_count = sum(1 for f in figures if f.category == "Modelado e Interpretabilidad")
 
-    st.markdown(
+    render_html('<div class="section-heading">Galería oficial de visualizaciones del estudio</div>')
+    render_html(
         f"""
-        <div class="insight-box">
-            <strong>Galería Oficial del Proyecto ({len(figures)} gráficos en 300 DPI):</strong>
-            Aquí se reúnen todas las visualizaciones generadas en los notebooks de
-            <strong>EDA ({eda_count} figuras)</strong> y <strong>Modelado e Interpretabilidad ({mod_count} figuras)</strong>,
-            listas para inspección detallada o descarga directa en formato PNG.
+        <div class="editorial-callout accent">
+            <strong>Colección completa ({len(figures)} gráficos en 300 DPI):</strong>
+            Reúne las <strong>{eda_count} figuras de Análisis Exploratorio</strong> y las
+            <strong>{mod_count} figuras de Modelado e Interpretabilidad</strong> generadas en los notebooks.
+            Cada tarjeta explica en palabras sencillas <strong>cómo leer el gráfico</strong> y <strong>qué significa el hallazgo</strong>.
         </div>
-        """,
-        unsafe_allow_html=True,
+        """
     )
 
-    f_col1, f_col2, f_col3 = st.columns([2, 2, 1.4])
+    f_col1, f_col2, f_col3 = st.columns([2.1, 1.9, 1.3], gap="medium")
     cat_filter = f_col1.radio(
-        "Categoría de gráficos:",
+        "Filtrar por etapa",
         options=[
             f"Todos ({len(figures)})",
             f"EDA y Diagnóstico ({eda_count})",
@@ -805,12 +1485,12 @@ def render_tab_gallery() -> None:
         horizontal=True,
     )
     search_q = f_col2.text_input(
-        "Buscar gráfico por título o tema:",
+        "Buscar por tema o palabra clave",
         placeholder="Ej. VIF, SHAP, CAGR, 2011, residuos...",
     )
     layout_mode = f_col3.radio(
-        "Disposición:",
-        options=["2 columnas", "1 columna (grande)"],
+        "Tamaño de vista",
+        options=["2 columnas", "1 columna (ampliada)"],
         horizontal=True,
     )
 
@@ -827,17 +1507,18 @@ def render_tab_gallery() -> None:
             for f in filtered_figs
             if q in f.title.lower()
             or q in f.description.lower()
+            or q in f.how_to_read.lower()
             or q in f.highlight.lower()
             or q in f.filename.lower()
         ]
 
     if not filtered_figs:
-        st.warning("No se encontraron gráficos que coincidan con el filtro aplicado.")
+        st.warning("No se encontraron gráficos que coincidan con el criterio de búsqueda.")
         return
 
-    st.caption(f"Mostrando {len(filtered_figs)} de {len(figures)} figuras oficiales desde `reports/figures/`.")
+    st.caption(f"Mostrando {len(filtered_figs)} de {len(figures)} figuras oficiales.")
 
-    if layout_mode == "1 columna (grande)":
+    if layout_mode.startswith("1 columna"):
         for fig_spec in filtered_figs:
             render_figure_card(fig_spec)
     else:
@@ -850,13 +1531,11 @@ def render_tab_gallery() -> None:
                     render_figure_card(filtered_figs[idx + 1])
 
 
-def render_tab_data_explorer(df_filtered: pd.DataFrame) -> None:
-    """Pestaña 5: Explorador del panel limpio, diccionario de variables y metodología."""
-    st.markdown("### Panel Procesado (`data/processed/panel_parque_automotor.csv`)")
-    st.caption(
-        f"Mostrando {len(df_filtered)} registros según los filtros activos "
-        f"({df_filtered['departamento'].nunique()} departamentos, "
-        f"{int(df_filtered['anio'].min())}–{int(df_filtered['anio'].max())})."
+def render_tab_data_explorer(df_full: pd.DataFrame, df_filtered: pd.DataFrame) -> None:
+    """Pestaña 5: Explorador del panel procesado, descargas y trazabilidad metodológica."""
+    render_html('<div class="section-heading">Base de datos limpia y guía de columnas</div>')
+    render_html(
+        f'<div class="section-sub">Mostrando {len(df_filtered)} registros activos ({df_filtered["departamento"].nunique()} departamentos, {int(df_filtered["anio"].min())}–{int(df_filtered["anio"].max())}). Puedes ordenar cualquier columna haciendo clic en su encabezado.</div>'
     )
 
     cols_to_show = [
@@ -876,67 +1555,78 @@ def render_tab_data_explorer(df_filtered: pd.DataFrame) -> None:
         df_filtered[cols_to_show],
         width="stretch",
         hide_index=True,
+        placeholder="—",
         column_config={
+            "departamento": st.column_config.TextColumn("Departamento"),
             "anio": st.column_config.NumberColumn("Año", format="%d"),
             "vehiculos": st.column_config.NumberColumn("Vehículos", format="%,d"),
             "poblacion": st.column_config.NumberColumn("Población", format="%,d"),
             "pib_miles_usd": st.column_config.NumberColumn("PIB (Miles USD)", format="%,.1f"),
-            "tasa_motorizacion": st.column_config.NumberColumn("Motorización (/1k)", format="%.2f"),
-            "vehiculos_lag1": st.column_config.NumberColumn("Vehículos Lag-1", format="%,.0f"),
-            "pib_per_capita_usd": st.column_config.NumberColumn("PIB per Cápita (USD)", format="$%,.1f"),
+            "tasa_motorizacion": st.column_config.NumberColumn("Motorización (/1,000 hab.)", format="%.2f"),
+            "vehiculos_lag1": st.column_config.NumberColumn("Vehículos año previo", format="%,.0f"),
+            "pib_per_capita_usd": st.column_config.NumberColumn("PIB per cápita (USD)", format="$%,.1f"),
+            "evento_nacionalizacion_2011": st.column_config.NumberColumn("Evento 2011", format="%d"),
+            "evento_pandemia_2020": st.column_config.NumberColumn("Evento 2020", format="%d"),
+            "es_eje_troncal": st.column_config.NumberColumn("Eje Troncal", format="%d"),
         },
     )
 
-    csv_filtered = df_filtered[cols_to_show].to_csv(index=False).encode("utf-8")
-    st.download_button(
-        label="⬇️ Descargar vista filtrada (CSV)",
-        data=csv_filtered,
+    d_col1, d_col2, _ = st.columns([1.8, 1.8, 2.0], gap="medium")
+    d_col1.download_button(
+        label="Descargar vista filtrada (CSV)",
+        data=df_filtered[cols_to_show].to_csv(index=False).encode("utf-8"),
         file_name="panel_parque_automotor_filtrado.csv",
         mime="text/csv",
+        width="stretch",
+    )
+    d_col2.download_button(
+        label="Descargar panel completo (CSV)",
+        data=df_full[cols_to_show].to_csv(index=False).encode("utf-8"),
+        file_name="panel_parque_automotor.csv",
+        mime="text/csv",
+        width="stretch",
     )
 
     st.divider()
-    c_meta1, c_meta2 = st.columns(2)
-    with c_meta1:
-        st.markdown("#### Fuentes Oficiales y Auditoría")
-        st.markdown(
-            """
-            | Archivo Fuente (`data/raw/`) | Institución | Cobertura Cruda | Rol |
-            | :--- | :--- | :---: | :--- |
-            | `ine_parque_automotor.xlsx` | INE / RUAT (`PA_dep_serv`) | 2003–2025 | Variable objetivo ($Y$) |
-            | `ine_poblacion_depto.xlsx` | INE Rev. 2014 (`Hoja1`) | 2000–2025 | Predictor ($X_1$) |
-            | `cepalstat_pib_depto.xlsx` | CEPALSTAT / INE (`datos`) | 2000–2024 | Predictor ($X_2$, miles USD) |
+    render_html('<div class="section-heading">Fuentes oficiales y auditoría</div>')
+    st.markdown(
+        """
+        | Archivo fuente (`data/raw/`) | Institución | Cobertura cruda | Rol en el estudio |
+        | :--- | :--- | :---: | :--- |
+        | `ine_parque_automotor.xlsx` | INE / RUAT (`PA_dep_serv`) | 2003–2025 | Variable objetivo ($Y$: vehículos totales) |
+        | `ine_poblacion_depto.xlsx` | INE Rev. 2014 (`Hoja1`) | 2000–2025 | Predictor demográfico ($X_1$: habitantes) |
+        | `cepalstat_pib_depto.xlsx` | CEPALSTAT / INE (`datos`) | 2000–2024 | Predictor económico ($X_2$: miles de USD) |
 
-            - **Intersección exacta:** 2003–2024 (22 años × 9 departamentos = **198 observaciones**).
-            - **Conciliación cruzada:** Diferencia máxima absoluta de **0.0 vehículos** frente a la fila `TOTAL` nacional en todos los años.
-            """
-        )
+        * **Intersección exacta:** 2003–2024 (22 años × 9 departamentos = **198 observaciones**).
+        * **Conciliación verificada:** Diferencia máxima de **0.0 vehículos** entre la suma de los 9 departamentos y el `TOTAL` nacional del INE en todos los años.
+        """
+    )
 
-    with c_meta2:
-        st.markdown("#### Diccionario de Variables Clave")
-        st.markdown(
-            """
-            - **`vehiculos`**: Total de vehículos registrados por departamento (sin duplicar subtipos de servicio).
-            - **`poblacion`**: Población departamental proyectada (habitantes).
-            - **`pib_miles_usd`**: PIB departamental a precios corrientes en miles de USD.
-            - **`tasa_motorizacion`**: `(vehiculos / poblacion) × 1,000`.
-            - **`pib_per_capita_usd`**: `(pib_miles_usd × 1,000) / poblacion`.
-            - **`vehiculos_lag1`**: Stock vehicular del año inmediato anterior (agrupado por departamento).
-            - **`evento_nacionalizacion_2011` / `evento_pandemia_2020`**: Variables dummy de quiebres estructurales.
-            """
-        )
+    st.divider()
+    render_html('<div class="section-heading">Qué significa cada columna</div>')
+    st.markdown(
+        """
+        * **`vehiculos`**: Total de vehículos registrados en circulación en ese departamento y año.
+        * **`poblacion`**: Habitantes proyectados del departamento según el INE.
+        * **`pib_miles_usd`**: Valor de todo lo producido por la economía departamental (en miles de dólares corrientes).
+        * **`tasa_motorizacion`**: Cuántos vehículos existen por cada 1,000 habitantes.
+        * **`pib_per_capita_usd`**: Producción económica anual dividida por habitante (en dólares).
+        * **`vehiculos_lag1`**: Cuántos vehículos tenía ese mismo departamento el año anterior (en 2003 aparece como `—` porque es el primer año de la serie).
+        * **`evento_nacionalizacion_2011` / `evento_pandemia_2020` / `es_eje_troncal`**: Valen `1` cuando aplica la condición y `0` cuando no aplica.
+        """
+    )
 
 
 def main() -> None:
     """Punto de entrada principal de la aplicación Streamlit."""
-    inject_custom_css()
+    inject_editorial_css()
     render_hero()
 
     df_full = load_panel_data()
     selected_depts, (start_year, end_year), show_breaks = render_sidebar(df_full)
 
     if not selected_depts:
-        st.warning("Selecciona al menos un departamento en la barra lateral para visualizar el dashboard.")
+        st.warning("Selecciona al menos un departamento en el panel lateral para visualizar los resultados.")
         return
 
     df_filtered = df_full.loc[
@@ -948,11 +1638,11 @@ def main() -> None:
 
     tab_overview, tab_depts, tab_models, tab_gallery, tab_data = st.tabs(
         [
-            "📈 Resumen y Evolución",
-            "🗺️ Análisis Departamental",
-            "🤖 Modelado y Simulador",
-            "🖼️ Galería de Gráficos (14)",
-            "🗂️ Datos y Metodología",
+            "Panorama y Evolución",
+            "Análisis Departamental",
+            "Modelado y Simulador",
+            "Galería del Proyecto (14)",
+            "Datos y Metodología",
         ]
     )
 
@@ -969,7 +1659,7 @@ def main() -> None:
         render_tab_gallery()
 
     with tab_data:
-        render_tab_data_explorer(df_filtered)
+        render_tab_data_explorer(df_full, df_filtered)
 
 
 if __name__ == "__main__":
