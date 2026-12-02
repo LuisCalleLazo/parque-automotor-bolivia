@@ -2,7 +2,7 @@ name: CI/CD - Parque Automotor Bolivia
 
 on:
   push:
-    branches: ["main"]
+    branches: ["production"]
   workflow_dispatch:
 
 env:
