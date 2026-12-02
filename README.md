@@ -195,10 +195,11 @@ Cubren configuración, reglas de dominio, sincronización incremental (nuevos / 
 
 ### Contenido del dashboard
 * **Panorama y Evolución:** KPIs dinámicos, evolución histórica por departamento con quiebres estructurales (2011 y 2020), crecimiento interanual y participación del Eje Troncal.
-* **Análisis Departamental:** Ranking CAGR, tasa de motorización, relación PIB per cápita vs. motorización y tabla comparativa descargable.
-* **Modelado y Simulador:** Comparativa de los Experimentos A y B (validación temporal sin fuga), Real vs. Predicho, error por departamento y simulador de proyección al año siguiente al último observado.
+* **Análisis Departamental:** Ranking CAGR, tasa de motorización, relación PIB per cápita vs. motorización, **matriz de correlación** (Pearson/Spearman; en niveles, dentro de cada departamento o en variaciones anuales, con significancia estadística) y tabla comparativa descargable.
+* **Modelado y Simulador:** Comparativa de los Experimentos A y B (validación temporal sin fuga), Real vs. Predicho, error por departamento, **matriz de confusión** del ritmo de crecimiento (Bajo / Moderado / Alto por terciles, con exactitud, F1 macro, sensibilidad y precisión) y simulador de proyección al año siguiente al último observado.
 * **Galería de Gráficos (14 figuras 300 DPI):** Búsqueda, filtrado por fase (EDA vs. Modelado) y descarga directa.
 * **Datos y Metodología:** Explorador del panel, diccionario de variables, trazabilidad de fuentes e historial de sincronizaciones.
+* **Explicaciones dinámicas:** bajo cada gráfico, un panel *«Lo que muestran los datos seleccionados»* recalcula los hallazgos (líderes, saltos, sesgos, relaciones) con los filtros activos, junto a una guía plegable *«Cómo leer este gráfico»*.
 * **Gestión de datos (panel lateral):** Estado de MongoDB, aviso de fuentes modificadas y sincronización manual.
 
 ---

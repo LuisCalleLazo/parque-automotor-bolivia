@@ -1,12 +1,14 @@
-"""Pestaña 3: Evaluación de modelos (Experimentos A y B) y simulador de proyección."""
+"""Pestaña 3: Evaluación de modelos (Experimentos A y B), matriz de confusión y simulador."""
 
 from __future__ import annotations
 
 import pandas as pd
 import streamlit as st
 
-from src.application.dto import ModelingBenchmarks
+from src.application.dto import ExperimentBundle, ModelingBenchmarks
+from src.application.services import insights_service
 from src.application.services.modeling_service import ModelingService
+from src.application.services.statistics_service import classify_growth_predictions
 from src.presentation.dashboard.charts import figures
 from src.presentation.dashboard.charts.base import PLOTLY_CONFIG
 from src.presentation.dashboard.components.html import (
@@ -27,7 +29,7 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     test_y0, test_y1 = benchmarks.exp_a.test_year_range
     test_label = f"{test_y0}–{test_y1}"
 
-    section_heading("Evaluación de modelos predictivos y explicativos")
+    section_heading("Evaluación de modelos predictivos y explicativos", kicker="Modelado")
     render_html(
         f"""
         <div class="editorial-callout">
@@ -66,10 +68,13 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
         columns=4,
     )
 
-    section_heading(f"Tabla comparativa de los {len(metrics_view)} modelos ({test_label})", margin_top=True)
+    worst_row = metrics_raw.iloc[-1]
+    section_heading(f"Tabla comparativa de los {len(metrics_view)} modelos ({test_label})", margin_top=True, kicker="Ranking")
     section_sub(
-        "Ordenados del más preciso al menos preciso según su error porcentual MAPE (%). Nota cómo los modelos "
-        "con escala logarítmica fallan al final de la tabla (errores mayores al 90%)."
+        "Ordenados del más preciso al menos preciso según su error porcentual MAPE (%). "
+        f"El mejor ({format_model_name(str(best_row['Modelo']))}) se equivoca {best_row['Test_MAPE_pct']:.2f}% en promedio; "
+        f"el peor ({format_model_name(str(worst_row['Modelo']))}) llega a {worst_row['Test_MAPE_pct']:.1f}%. "
+        "Si el MAPE de validación y el de prueba son parecidos, el modelo generaliza de forma estable."
     )
     st.dataframe(
         metrics_view[
@@ -98,44 +103,51 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     )
     selected_model = label_to_raw[selected_label]
 
+    pred_df = service.predictions_frame(bundle, selected_model)
+    err_df = service.errors_by_department(bundle, selected_model)
+
     c_p1, c_p2 = st.columns(2, gap="medium")
     c_p1.plotly_chart(
-        figures.real_vs_predicted(service.predictions_frame(bundle, selected_model), selected_label, test_label),
+        figures.real_vs_predicted(pred_df, selected_label, test_label),
         width="stretch",
         config=PLOTLY_CONFIG,
     )
     render_chart_guide(
         [
             (
-                "La línea punteada diagonal es la perfección",
-                "si un punto cae justo encima de esa línea, el modelo clavó la cantidad exacta de vehículos reales de ese año.",
+                "La diagonal punteada es la predicción perfecta",
+                "un punto sobre ella significa que el modelo estimó exactamente los vehículos reales de ese departamento y año.",
             ),
             (
-                "Si los puntos caen por debajo de la diagonal",
-                "significa que el modelo se quedó corto (subestimó); si quedan por encima, exageró la cifra (sobreestimó).",
+                "Debajo o encima de la diagonal",
+                "debajo = el modelo se quedó corto (subestimó); encima = exageró (sobreestimó). La distancia vertical es el error.",
             ),
         ],
+        insights=insights_service.prediction_insights(pred_df),
         container=c_p1,
     )
 
     c_p2.plotly_chart(
-        figures.department_error_bars(service.errors_by_department(bundle, selected_model), selected_label),
+        figures.department_error_bars(err_df, selected_label),
         width="stretch",
         config=PLOTLY_CONFIG,
     )
     render_chart_guide(
         [
             (
-                "Mientras más corta y verde sea la barra, mejor",
-                "por ejemplo, un 0.42% en Santa Cruz significa que el modelo se equivoca por menos de 5 autos por cada 1,000 reales.",
+                "Barra más corta y verde = mejor",
+                "un MAPE de 1% significa que el modelo se equivoca por unos 10 vehículos por cada 1,000 reales.",
             ),
             (
-                "Si una barra pasa del 20% o 30% (en tono terracota)",
-                "significa que ese modelo tiene dificultades para ajustarse a la escala particular de ese departamento.",
+                "Barras terracota",
+                "señalan departamentos donde el modelo tiene más dificultad, normalmente por su tamaño reducido o por cambios bruscos de ritmo.",
             ),
         ],
+        insights=insights_service.department_error_insights(err_df),
         container=c_p2,
     )
+
+    _render_confusion(bundle, selected_model, selected_label, test_label)
 
     coef_df = service.linear_coefficients(bundle, selected_model)
     if coef_df is not None:
@@ -147,17 +159,134 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
             render_chart_guide(
                 [
                     (
-                        "Si la barra va hacia la derecha (verde, positiva)",
-                        "significa que cuando ese factor sube (por ejemplo el PIB o el parque previo), la cantidad de vehículos estimados sube.",
+                        "Barra hacia la derecha (verde, positiva)",
+                        "cuando ese factor sube (por ejemplo el PIB o el parque previo), la cantidad de vehículos estimados sube.",
                     ),
                     (
-                        "Si la barra va hacia la izquierda (terracota, negativa) o vale 0",
-                        "significa que ajusta el nivel base hacia abajo, o bien que el modelo Lasso la puso en 0 por ser innecesaria.",
+                        "Barra hacia la izquierda (terracota, negativa) o en 0",
+                        "ajusta el nivel base hacia abajo, o bien la regularización la anuló por no aportar información nueva.",
                     ),
-                ]
+                    (
+                        "Coeficiente estandarizado",
+                        "todas las variables se llevan a la misma escala antes de ajustar, así que la longitud de la barra es comparable entre ellas.",
+                    ),
+                ],
+                insights=insights_service.coefficient_insights(coef_df),
             )
 
     _render_simulator(df_full, benchmarks, service)
+
+
+CRITERION_OPTIONS: dict[str, str] = {
+    "Ranking relativo": "relative",
+    "Umbrales fijos (ritmo real)": "absolute",
+}
+
+
+def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: str, test_label: str) -> None:
+    section_heading("Matriz de confusión del ritmo de crecimiento", margin_top=True, kicker="Clasificación")
+    section_sub(
+        "Los modelos estiman cantidades, no categorías. Para evaluarlos como clasificador, cada departamento-año del "
+        f"periodo de prueba ({test_label}) se etiqueta según su crecimiento anual en Bajo, Moderado o Alto (terciles), y "
+        "se compara la categoría real con la que implica la estimación del modelo."
+    )
+    criterion_label = (
+        st.segmented_control(
+            "Criterio de clasificación del valor estimado",
+            options=list(CRITERION_OPTIONS),
+            default="Ranking relativo",
+            key="confusion_criterion",
+        )
+        or "Ranking relativo"
+    )
+    try:
+        report = classify_growth_predictions(bundle, model_name, criterion=CRITERION_OPTIONS[criterion_label])
+    except ValueError as exc:
+        st.info(str(exc))
+        return
+
+    q1, q2 = report.thresholds_pct
+    render_cards_grid(
+        [
+            ("Exactitud (accuracy)", f"{report.accuracy * 100:.1f}%", f"{report.n_correct} de {report.n_obs} aciertos · azar ≈ 33%", "", ""),
+            ("F1 macro", f"{report.macro_f1:.3f}", f"Exactitud balanceada: {report.balanced_accuracy * 100:.1f}%", "", ""),
+            (
+                "Sesgo del ritmo estimado",
+                f"{report.mean_growth_bias_pp:+.2f} pts",
+                f"Error medio absoluto: {report.mean_abs_growth_error_pp:.2f} pts",
+                "accent",
+                "warm",
+            ),
+            ("Confusiones graves", f"{report.severe_errors}", "Bajo ↔ Alto (saltan una categoría)", "", ""),
+        ],
+        columns=4,
+    )
+
+    col_chart, col_side = st.columns([1.3, 1], gap="medium")
+    col_chart.plotly_chart(
+        figures.confusion_matrix_heatmap(report, f"Crecimiento real vs. estimado · {model_label}"),
+        width="stretch",
+        config=PLOTLY_CONFIG,
+    )
+    criterion_rule = (
+        "el valor estimado se clasifica con sus propios terciles: mide si el modelo ordena bien quién crece más, aunque tenga sesgo de nivel."
+        if report.criterion == "relative"
+        else f"el valor estimado se clasifica con los mismos cortes que el real ({q1:.2f}% y {q2:.2f}%): mide si el modelo acierta el ritmo y deja ver su sesgo."
+    )
+    render_chart_guide(
+        [
+            (
+                "Categorías reales",
+                f"Bajo < {q1:.2f}% ≤ Moderado < {q2:.2f}% ≤ Alto, según el crecimiento anual observado (~{report.n_obs // 3} casos por categoría).",
+            ),
+            ("Diagonal con borde dorado", "son los aciertos; todo lo que queda fuera son confusiones."),
+            ("Color", "intensidad = porcentaje de la fila (cuántos casos de cada categoría real fueron reconocidos)."),
+            ("Criterio activo", criterion_rule),
+        ],
+        insights=insights_service.confusion_insights(report),
+        container=col_side,
+    )
+
+    with col_side.expander("Sensibilidad y precisión por categoría"):
+        per_class = pd.DataFrame(
+            {
+                "Categoría": report.classes,
+                "Sensibilidad (recall)": [report.recall_by_class[c] for c in report.classes],
+                "Precisión": [report.precision_by_class[c] for c in report.classes],
+            }
+        )
+        st.dataframe(
+            per_class,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Sensibilidad (recall)": st.column_config.ProgressColumn(min_value=0.0, max_value=1.0, format="percent"),
+                "Precisión": st.column_config.ProgressColumn(min_value=0.0, max_value=1.0, format="percent"),
+            },
+        )
+        st.caption(
+            "Sensibilidad: de los casos que realmente fueron de esa categoría, cuántos detectó el modelo. "
+            "Precisión: de los casos que el modelo puso en esa categoría, cuántos lo eran de verdad."
+        )
+
+    with st.expander("Ver el detalle de cada departamento-año clasificado"):
+        detail = report.detail[
+            ["departamento", "anio", "crec_real_pct", "crec_estimado_pct", "clase_real", "clase_estimada", "acierto"]
+        ]
+        st.dataframe(
+            detail,
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "departamento": st.column_config.TextColumn("Departamento"),
+                "anio": st.column_config.NumberColumn("Año", format="%d"),
+                "crec_real_pct": st.column_config.NumberColumn("Crecimiento real", format="%.2f%%"),
+                "crec_estimado_pct": st.column_config.NumberColumn("Crecimiento estimado", format="%.2f%%"),
+                "clase_real": st.column_config.TextColumn("Categoría real"),
+                "clase_estimada": st.column_config.TextColumn("Categoría estimada"),
+                "acierto": st.column_config.CheckboxColumn("Acierto"),
+            },
+        )
 
 
 def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService) -> None:
@@ -165,7 +294,7 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
     target_year = base_year + 1
 
     st.divider()
-    section_heading(f"Simulador práctico de proyección para {target_year}")
+    section_heading(f"Simulador práctico de proyección para {target_year}", kicker="Simulador")
     section_sub(
         f"Mueve los controles para ensayar qué pasaría con el parque automotor de un departamento en {target_year} "
         "según cuánto crezcan su economía (PIB) y su población."
@@ -218,15 +347,22 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
         ],
         columns=4,
     )
+    best_b = benchmarks.exp_b.result.metrics_table
+    test_mape = float(best_b.loc[best_b["Modelo"] == proj.predictive_model, "Test_MAPE_pct"].iloc[0])
     render_chart_guide(
         [
             (
-                f"¿Cuál cifra debo tomar como pronóstico principal para {proj.target_year}?",
-                f"La segunda tarjeta ({format_model_name(proj.predictive_model)}), porque parte del parque real de {proj.base_year} y demostró apenas 2.51% de error en prueba.",
+                f"¿Cuál cifra tomar como pronóstico principal para {proj.target_year}?",
+                f"La segunda tarjeta ({format_model_name(proj.predictive_model)}): parte del parque real de {proj.base_year} y es el modelo más preciso del Experimento B.",
             ),
             (
-                "¿Por qué la cuarta tarjeta (XGBoost) da un número menor en departamentos grandes?",
-                "Porque los modelos basados en árboles no extrapolan tendencias nuevas más allá del máximo que vieron al entrenarse (año 2020); se incluye justamente para ilustrar en vivo ese hallazgo clave del estudio.",
+                "¿Por qué la cuarta tarjeta puede dar un número menor?",
+                "Los modelos de árboles no extrapolan más allá del máximo que vieron al entrenar; se muestra para ilustrar ese hallazgo del estudio.",
             ),
-        ]
+            (
+                "Los controles",
+                "solo cambian PIB y población; el resto del pronóstico lo explica el parque del año previo, por eso el resultado se mueve poco.",
+            ),
+        ],
+        insights=insights_service.simulator_insights(proj, test_mape),
     )
