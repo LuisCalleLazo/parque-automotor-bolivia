@@ -43,7 +43,7 @@ def render(catalog: FigureCatalogService) -> None:
     eda_count = sum(1 for f in figures if f.category == CATEGORY_EDA)
     mod_count = sum(1 for f in figures if f.category == CATEGORY_MODELING)
 
-    section_heading("Galería oficial de visualizaciones del estudio")
+    section_heading("Galería oficial de visualizaciones del estudio", kicker="Archivo visual")
     render_html(
         f"""
         <div class="editorial-callout accent">

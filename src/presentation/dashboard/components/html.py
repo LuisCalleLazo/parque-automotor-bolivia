@@ -7,6 +7,7 @@ from typing import Any
 
 import streamlit as st
 
+from src.application.dto import Insight
 from src.presentation.dashboard.styles import editorial_css
 
 KpiCard = tuple[str, str, str, str, str]  # (etiqueta, valor, delta, clase tarjeta, clase delta)
@@ -24,25 +25,66 @@ def inject_editorial_css() -> None:
     render_html(f"<style>\n{editorial_css()}\n</style>")
 
 
-def section_heading(text: str, *, margin_top: bool = False) -> None:
-    style = ' style="margin-top:0.4rem;"' if margin_top else ""
-    render_html(f'<div class="section-heading"{style}>{html.escape(text)}</div>')
+def section_heading(text: str, *, margin_top: bool = False, kicker: str | None = None) -> None:
+    style = ' style="margin-top:0.9rem;"' if margin_top else ""
+    kicker_html = f'<div class="section-kicker">{html.escape(kicker)}</div>' if kicker else ""
+    render_html(f'<div class="section-block"{style}>{kicker_html}<div class="section-heading">{html.escape(text)}</div></div>')
 
 
 def section_sub(text: str) -> None:
     render_html(f'<div class="section-sub">{html.escape(text)}</div>')
 
 
-def render_chart_guide(rules: list[tuple[str, str]], *, container: Any = st) -> None:
-    """Guía breve y cotidiana debajo de cada gráfico ('Si observas X -> significa Y')."""
-    items_html = "".join(
+def _insight_items(insights: list[Insight]) -> str:
+    return "".join(
+        f'<div class="insight-item tone-{html.escape(i.tone)}">'
+        f'<div class="insight-headline">{html.escape(i.headline)}</div>'
+        f'<div class="insight-detail">{html.escape(i.detail)}</div>'
+        f"</div>"
+        for i in insights
+    )
+
+
+def render_chart_guide(
+    rules: list[tuple[str, str]],
+    *,
+    insights: list[Insight] | None = None,
+    container: Any = st,
+    open_rules: bool = False,
+) -> None:
+    """Panel bajo cada gráfico: hallazgos calculados con los datos activos + guía de lectura.
+
+    ``insights`` cambian con los filtros (cifras reales); ``rules`` explican cómo leer
+    el gráfico ('Si observas X → significa Y') y se muestran plegables.
+    """
+    rules_html = "".join(
         f"<li><strong>{html.escape(cond)}:</strong> {html.escape(meaning)}</li>" for cond, meaning in rules
     )
+    findings = ""
+    if insights:
+        findings = (
+            '<div class="insight-eyebrow">Lo que muestran los datos seleccionados</div>'
+            f'<div class="insight-grid">{_insight_items(insights)}</div>'
+        )
+    how_to = ""
+    if rules:
+        open_attr = " open" if open_rules or not insights else ""
+        how_to = (
+            f'<details class="chart-howto"{open_attr}><summary>Cómo leer este gráfico</summary>'
+            f'<ul class="chart-guide-list">{rules_html}</ul></details>'
+        )
+    render_html(f'<div class="chart-guide">{findings}{how_to}</div>', container=container)
+
+
+def render_conclusion(insight: Insight | None, *, container: Any = st) -> None:
+    """Conclusión destacada (callout editorial) calculada con los datos activos."""
+    if insight is None:
+        return
     render_html(
         f"""
-        <div class="chart-guide">
-            <div class="chart-guide-title">Cómo leer este gráfico</div>
-            <ul class="chart-guide-list">{items_html}</ul>
+        <div class="editorial-callout conclusion">
+            <div class="callout-eyebrow">{html.escape(insight.headline)}</div>
+            <div>{html.escape(insight.detail)}</div>
         </div>
         """,
         container=container,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 import pandas as pd
 
@@ -148,8 +148,79 @@ class ModelingBenchmarks:
         return self.exp_a if key == "exp_a" else self.exp_b
 
 
+InsightTone = Literal["neutral", "positive", "warning"]
+
+
+@dataclass(frozen=True)
+class Insight:
+    """Hallazgo narrativo calculado a partir de los datos (titular + explicación)."""
+
+    headline: str
+    detail: str
+    tone: InsightTone = "neutral"
+
+
+@dataclass(frozen=True)
+class CorrelationPair:
+    var_a: str
+    var_b: str
+    coefficient: float
+    p_value: float
+    n_obs: int
+
+
+@dataclass(frozen=True)
+class CorrelationAnalysis:
+    """Matriz de correlación con significancia y pares destacados."""
+
+    method: str  # "pearson" | "spearman"
+    perspective: str  # "levels" | "within" | "growth"
+    matrix: pd.DataFrame  # coeficientes, índice/columnas = etiquetas legibles
+    p_values: pd.DataFrame
+    n_obs: pd.DataFrame
+    pairs: list[CorrelationPair]  # ordenados por |r| descendente (sin diagonal)
+
+    @property
+    def labels(self) -> list[str]:
+        return list(self.matrix.columns)
+
+
+@dataclass(frozen=True)
+class GrowthClassificationReport:
+    """Matriz de confusión al clasificar el crecimiento anual real vs. estimado en categorías."""
+
+    criterion: str  # "relative" | "absolute"
+    classes: list[str]
+    thresholds_pct: tuple[float, ...]  # cortes aplicados al crecimiento real
+    predicted_thresholds_pct: tuple[float, ...]  # cortes aplicados al crecimiento estimado
+    matrix: pd.DataFrame  # filas = clase real, columnas = clase estimada (conteos)
+    detail: pd.DataFrame  # una fila por observación de prueba
+    accuracy: float
+    balanced_accuracy: float
+    macro_f1: float
+    severe_errors: int  # confusiones entre categorías extremas
+    recall_by_class: dict[str, float]
+    precision_by_class: dict[str, float]
+    mean_abs_growth_error_pp: float
+    mean_growth_bias_pp: float  # > 0: el modelo sobreestima el ritmo de crecimiento
+    growth_rank_correlation: float  # Spearman entre crecimiento real y estimado
+
+    @property
+    def n_obs(self) -> int:
+        return int(self.matrix.to_numpy().sum())
+
+    @property
+    def n_correct(self) -> int:
+        return int(sum(self.matrix.iat[i, i] for i in range(len(self.classes))))
+
+
 __all__ = [
+    "CorrelationAnalysis",
+    "CorrelationPair",
     "DatasetStatus",
+    "GrowthClassificationReport",
+    "Insight",
+    "InsightTone",
     "ExperimentBundle",
     "InitializationResult",
     "KpiSummary",

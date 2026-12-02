@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
 
+from src.application.dto import CorrelationAnalysis, GrowthClassificationReport
 from src.domain.entities.department import REGION_EJE_TRONCAL, REGION_RESTO
 from src.presentation.dashboard.charts.base import style_editorial_figure
 from src.presentation.dashboard.styles import (
@@ -17,6 +19,8 @@ from src.presentation.dashboard.styles import (
     COLOR_PRIMARY,
     COLOR_SAND,
     DEPT_PALETTE,
+    DIVERGING_SCALE,
+    SEQUENTIAL_SCALE,
 )
 
 NATIONALIZATION_YEAR = 2011
@@ -112,7 +116,7 @@ def regional_area(regional: pd.DataFrame) -> go.Figure:
         color="region",
         color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_SAND},
         labels={"anio": "Año", "vehiculos": "Vehículos registrados", "region": ""},
-        title="Participación nacional · Eje Troncal frente al Resto del país",
+        title="Eje Troncal frente al resto del país",
     )
     style_editorial_figure(fig, height=395, has_legend=True)
     fig.update_layout(hovermode="x unified")
@@ -129,7 +133,7 @@ def cagr_bars(cagr_df: pd.DataFrame, start_year: int, end_year: int) -> go.Figur
         orientation="h",
         text=data["CAGR Vehículos (%)"].map(lambda v: f"{v:.2f}%"),
         color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_CLAY},
-        title=f"Velocidad de crecimiento anual — CAGR ({start_year}–{end_year})",
+        title=f"Crecimiento anual compuesto ({start_year}–{end_year})",
     )
     fig.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
     style_editorial_figure(fig, height=430, has_legend=True)
@@ -149,7 +153,7 @@ def motorization_bars(cagr_df: pd.DataFrame, end_year: int) -> go.Figure:
         orientation="h",
         text=data[col].map(lambda v: f"{v:.1f}"),
         color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_ACCENT},
-        title=f"Tasa de motorización en {end_year} (vehículos por 1,000 hab.)",
+        title=f"Motorización en {end_year} (veh. por 1,000 hab.)",
     )
     fig.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
     style_editorial_figure(fig, height=430, has_legend=True)
@@ -257,4 +261,113 @@ def coefficient_bars(top_coef: pd.DataFrame, model_label: str) -> go.Figure:
     )
     style_editorial_figure(fig, height=370, has_legend=False)
     fig.update_layout(coloraxis_showscale=False)
+    return fig
+
+
+def correlation_heatmap(analysis: CorrelationAnalysis, title: str) -> go.Figure:
+    """Triángulo inferior de la matriz (sin la diagonal trivial), escala divergente centrada en 0."""
+    labels = analysis.labels
+    rows, cols = labels[1:], labels[:-1]
+    z = analysis.matrix.loc[rows, cols].to_numpy(dtype=float)
+    p = analysis.p_values.loc[rows, cols].to_numpy(dtype=float)
+    n = analysis.n_obs.loc[rows, cols].to_numpy(dtype=float)
+    mask = np.triu(np.ones_like(z, dtype=bool), k=1)  # celdas por encima de la diagonal del triángulo
+    z = np.where(mask, np.nan, z)
+
+    def stars(pv: float) -> str:
+        return "" if np.isnan(pv) else "***" if pv < 0.01 else "**" if pv < 0.05 else "*" if pv < 0.10 else ""
+
+    text = [
+        ["" if np.isnan(z[i, j]) else f"{z[i, j]:+.2f}{stars(p[i, j])}" for j in range(len(cols))]
+        for i in range(len(rows))
+    ]
+    p_txt = [
+        ["" if np.isnan(p[i, j]) else ("p < 0.001" if p[i, j] < 0.001 else f"p = {p[i, j]:.3f}") for j in range(len(cols))]
+        for i in range(len(rows))
+    ]
+    custom = np.dstack([np.array(p_txt, dtype=object), n.astype(int).astype(object)])
+
+    fig = go.Figure(
+        go.Heatmap(
+            z=z,
+            x=cols,
+            y=rows,
+            zmin=-1,
+            zmax=1,
+            zmid=0,
+            colorscale=DIVERGING_SCALE,
+            xgap=3,
+            ygap=3,
+            hoverongaps=False,
+            text=text,
+            texttemplate="%{text}",
+            textfont=dict(size=12, family="Plus Jakarta Sans, sans-serif"),
+            customdata=custom,
+            hovertemplate="<b>%{y} ↔ %{x}</b><br>r = %{z:+.3f}<br>%{customdata[0]} · n = %{customdata[1]}<extra></extra>",
+            colorbar=dict(
+                title=dict(text="r", side="top", font=dict(size=11, color=COLOR_MUTED)),
+                tickvals=[-1, -0.5, 0, 0.5, 1],
+                tickfont=dict(size=10, color=COLOR_MUTED),
+                thickness=10,
+                len=0.78,
+                outlinewidth=0,
+            ),
+        )
+    )
+    fig.update_layout(title=title)
+    style_editorial_figure(fig, height=500, has_legend=False)
+    fig.update_xaxes(showgrid=False, tickangle=-30, side="bottom", linecolor="rgba(0,0,0,0)")
+    fig.update_yaxes(showgrid=False, autorange="reversed", linecolor="rgba(0,0,0,0)")
+    fig.update_layout(plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=32, r=24, t=64, b=40))
+    return fig
+
+
+def confusion_matrix_heatmap(report: GrowthClassificationReport, title: str) -> go.Figure:
+    """Matriz de confusión: color = % de la fila (sensibilidad), texto = conteo y %."""
+    m = report.matrix
+    counts = m.to_numpy(dtype=float)
+    row_tot = counts.sum(axis=1, keepdims=True)
+    share = np.divide(counts, row_tot, out=np.zeros_like(counts), where=row_tot > 0)
+    text = [
+        [f"<b>{int(counts[i, j])}</b><br><span style='font-size:11px'>{share[i, j] * 100:.0f}% de la fila</span>" for j in range(counts.shape[1])]
+        for i in range(counts.shape[0])
+    ]
+    x_labels = [f"{c} (estimado)" for c in m.columns]
+    y_labels = [f"{c} (real)" for c in m.index]
+
+    fig = go.Figure(
+        go.Heatmap(
+            z=share,
+            x=x_labels,
+            y=y_labels,
+            zmin=0,
+            zmax=1,
+            colorscale=SEQUENTIAL_SCALE,
+            xgap=4,
+            ygap=4,
+            text=text,
+            texttemplate="%{text}",
+            textfont=dict(size=15, family="Plus Jakarta Sans, sans-serif"),
+            customdata=counts.astype(int),
+            hovertemplate="Real <b>%{y}</b> · estimado <b>%{x}</b><br>%{customdata} casos (%{z:.0%} de la fila)<extra></extra>",
+            showscale=False,
+        )
+    )
+    # Contorno dorado sobre la diagonal (aciertos).
+    for k in range(len(m)):
+        fig.add_shape(
+            type="rect",
+            x0=k - 0.5,
+            x1=k + 0.5,
+            y0=k - 0.5,
+            y1=k + 0.5,
+            line=dict(color=COLOR_GOLD, width=2.5),
+            fillcolor="rgba(0,0,0,0)",
+            layer="above",
+        )
+    fig.update_layout(title=title)
+    style_editorial_figure(fig, height=430, has_legend=False)
+    fig.update_xaxes(showgrid=False, side="bottom", title_text="", linecolor="rgba(0,0,0,0)", tickfont=dict(size=12))
+    fig.update_yaxes(showgrid=False, autorange="reversed", title_text="", linecolor="rgba(0,0,0,0)", tickfont=dict(size=12))
+    fig.update_layout(plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=32, r=24, t=64, b=40))
     return fig

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import plotly.graph_objects as go
 
-from src.presentation.dashboard.styles import COLOR_BORDER, COLOR_GRID, COLOR_INK, COLOR_MUTED
+from src.presentation.dashboard.styles import COLOR_BORDER, COLOR_GRID, COLOR_INK, COLOR_MUTED, COLOR_PRIMARY
 
 PLOTLY_CONFIG: dict[str, object] = {
     "displaylogo": False,
@@ -25,7 +25,7 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
     fig.update_layout(
         font=dict(family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif", color=COLOR_INK, size=12),
         title=dict(
-            font=dict(size=15, color=COLOR_INK, family="Plus Jakarta Sans, sans-serif"),
+            font=dict(size=16, color=COLOR_INK, family="DM Serif Display, Georgia, serif"),
             x=0.01,
             xanchor="left",
             pad=dict(b=12),
@@ -35,10 +35,13 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
         height=height,
         margin=dict(l=32, r=28, t=56, b=bottom_margin),
         hoverlabel=dict(
-            bgcolor="#1A2428",
-            bordercolor="#1A2428",
+            bgcolor="#14201F",
+            bordercolor="#14201F",
+            align="left",
             font=dict(color="#FFFFFF", size=12, family="Plus Jakarta Sans, sans-serif"),
         ),
+        modebar=dict(bgcolor="rgba(0,0,0,0)", color="#A8B2B0", activecolor=COLOR_PRIMARY),
+        hoverdistance=24,
         showlegend=has_legend,
         legend=dict(
             orientation="h",
@@ -63,6 +66,7 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
         automargin=True,
         gridcolor=COLOR_GRID,
         gridwidth=1,
+        griddash="dot",
         zeroline=False,
         linecolor=COLOR_BORDER,
         tickfont=dict(color=COLOR_MUTED, size=11),
