@@ -25,7 +25,7 @@ services:
     # Sin puertos publicados: solo la app accede por la red interna de Compose.
     # Para inspeccionar desde el host, descomenta:
     ports:
-      - "127.0.0.1:${MONGO_PORT}:27017"
+      - "0.0.0.0:${MONGO_PORT}:27017"
 
   app:
     build: .
