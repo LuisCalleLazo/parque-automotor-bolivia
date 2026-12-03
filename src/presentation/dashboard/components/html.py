@@ -25,10 +25,9 @@ def inject_editorial_css() -> None:
     render_html(f"<style>\n{editorial_css()}\n</style>")
 
 
-def section_heading(text: str, *, margin_top: bool = False, kicker: str | None = None) -> None:
-    style = ' style="margin-top:0.9rem;"' if margin_top else ""
-    kicker_html = f'<div class="section-kicker">{html.escape(kicker)}</div>' if kicker else ""
-    render_html(f'<div class="section-block"{style}>{kicker_html}<div class="section-heading">{html.escape(text)}</div></div>')
+def section_heading(text: str, *, margin_top: bool = False) -> None:
+    cls = "section-block spaced" if margin_top else "section-block"
+    render_html(f'<div class="{cls}"><h2 class="section-heading">{html.escape(text)}</h2></div>')
 
 
 def section_sub(text: str) -> None:
@@ -63,7 +62,7 @@ def render_chart_guide(
     findings = ""
     if insights:
         findings = (
-            '<div class="insight-eyebrow">Lo que muestran los datos seleccionados</div>'
+            '<div class="insight-eyebrow">Lo que muestran los datos</div>'
             f'<div class="insight-grid">{_insight_items(insights)}</div>'
         )
     how_to = ""

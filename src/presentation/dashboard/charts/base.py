@@ -23,9 +23,9 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
     """Aplica estilo editorial unificado y ubica la leyenda abajo para evitar solapamientos."""
     bottom_margin = 88 if has_legend else 42
     fig.update_layout(
-        font=dict(family="Plus Jakarta Sans, -apple-system, BlinkMacSystemFont, sans-serif", color=COLOR_INK, size=12),
+        font=dict(family="Overpass, Segoe UI, system-ui, sans-serif", color=COLOR_INK, size=12),
         title=dict(
-            font=dict(size=16, color=COLOR_INK, family="DM Serif Display, Georgia, serif"),
+            font=dict(size=15, color=COLOR_INK, family="Overpass, Segoe UI, sans-serif", weight=700),
             x=0.01,
             xanchor="left",
             pad=dict(b=12),
@@ -35,10 +35,10 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
         height=height,
         margin=dict(l=32, r=28, t=56, b=bottom_margin),
         hoverlabel=dict(
-            bgcolor="#14201F",
-            bordercolor="#14201F",
+            bgcolor="#1D2329",
+            bordercolor="#1D2329",
             align="left",
-            font=dict(color="#FFFFFF", size=12, family="Plus Jakarta Sans, sans-serif"),
+            font=dict(color="#FFFFFF", size=12, family="Overpass, sans-serif"),
         ),
         modebar=dict(bgcolor="rgba(0,0,0,0)", color="#A8B2B0", activecolor=COLOR_PRIMARY),
         hoverdistance=24,
@@ -66,7 +66,6 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
         automargin=True,
         gridcolor=COLOR_GRID,
         gridwidth=1,
-        griddash="dot",
         zeroline=False,
         linecolor=COLOR_BORDER,
         tickfont=dict(color=COLOR_MUTED, size=11),

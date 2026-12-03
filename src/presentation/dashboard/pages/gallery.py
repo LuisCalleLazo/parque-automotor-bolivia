@@ -19,7 +19,7 @@ def _render_figure_card(spec: FigureSpec) -> None:
     render_html(
         f"""
         <div class="gallery-card">
-            <span class="phase-badge {badge_cls}">{html.escape(spec.phase)} · {html.escape(spec.category)}</span>
+            <span class="phase-badge {badge_cls}">{html.escape(spec.category)}</span>
             <div class="gallery-title">{html.escape(spec.title)}</div>
             <p class="gallery-desc">{html.escape(spec.description)}</p>
             <p class="gallery-how"><strong>Cómo leerlo:</strong> {html.escape(spec.how_to_read)}</p>
@@ -29,7 +29,7 @@ def _render_figure_card(spec: FigureSpec) -> None:
     )
     st.image(str(spec.path), width="stretch")
     st.download_button(
-        label="Descargar en alta resolución (PNG · 300 DPI)",
+        label="Descargar PNG en 300 DPI",
         data=spec.path.read_bytes(),
         file_name=spec.filename,
         mime="image/png",
@@ -43,7 +43,7 @@ def render(catalog: FigureCatalogService) -> None:
     eda_count = sum(1 for f in figures if f.category == CATEGORY_EDA)
     mod_count = sum(1 for f in figures if f.category == CATEGORY_MODELING)
 
-    section_heading("Galería oficial de visualizaciones del estudio", kicker="Archivo visual")
+    section_heading("Galería oficial de visualizaciones del estudio")
     render_html(
         f"""
         <div class="editorial-callout accent">

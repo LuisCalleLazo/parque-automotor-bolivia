@@ -94,11 +94,11 @@ def main() -> None:
 
     tab_overview, tab_depts, tab_models, tab_gallery, tab_data = st.tabs(
         [
-            "Panorama y Evolución",
-            "Análisis Departamental",
-            "Modelado y Simulador",
-            f"Galería del Proyecto ({n_figures})",
-            "Datos y Metodología",
+            "Panorama y evolución",
+            "Departamentos",
+            "Modelos y simulador",
+            f"Galería ({n_figures})",
+            "Datos y metodología",
         ]
     )
 

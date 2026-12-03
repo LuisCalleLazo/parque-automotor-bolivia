@@ -134,3 +134,10 @@ def compute_cagr_table(df: pd.DataFrame, start_year: int, end_year: int) -> pd.D
         )
 
     return pd.DataFrame(rows).sort_values(f"Vehículos ({end_year})", ascending=False).reset_index(drop=True)
+
+
+def top_departments(df: pd.DataFrame, year: int, n: int = 3, column: str = "vehiculos") -> tuple[list[tuple[str, float]], float]:
+    """Los ``n`` departamentos con mayor ``column`` en ``year`` y el total de ese año."""
+    snap = df.loc[df["anio"] == year, ["departamento", column]].sort_values(column, ascending=False)
+    top = [(str(d), float(v)) for d, v in snap.head(n).itertuples(index=False)]
+    return top, float(snap[column].sum())

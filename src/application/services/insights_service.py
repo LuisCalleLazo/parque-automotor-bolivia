@@ -36,7 +36,7 @@ def _int(v: float) -> str:
 
 def _num(v: float) -> str:
     """Cifras grandes sin decimales; pequeñas con uno."""
-    return f"{v:,.0f}" if abs(v) >= 100 else f"{v:,.1f}"
+    return f"{v:,.0f}" if abs(v) >= 100 or float(v).is_integer() else f"{v:,.1f}"
 
 
 def _pct(v: float, decimals: int = 1) -> str:

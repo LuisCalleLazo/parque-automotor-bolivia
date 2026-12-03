@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "dashboard-mock",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": ["-m", "streamlit", "run", "scripts/dev_dashboard_mock.py", "--server.port", "8765", "--server.headless", "true"],
+      "port": 8765
+    }
+  ]
+}

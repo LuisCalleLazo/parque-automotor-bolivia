@@ -18,7 +18,7 @@ from src.presentation.dashboard.components.html import render_chart_guide, secti
 
 
 def render(df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
-    section_heading("Contraste territorial y estructura económica", kicker="Departamentos")
+    section_heading("Contraste territorial y estructura económica")
     section_sub(
         "No es lo mismo tener muchos autos por tener mucha población que tener muchos autos por persona. "
         "Aquí se separan ambos efectos."
@@ -62,7 +62,7 @@ def render(df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
         container=c_right,
     )
 
-    section_heading("Ingreso por habitante frente a motorización", margin_top=True, kicker="Relación económica")
+    section_heading("Ingreso por habitante frente a motorización", margin_top=True)
     snap_year = st.slider(
         "Elige el año que deseas inspeccionar en el mapa de burbujas",
         min_value=start_year,
@@ -88,7 +88,7 @@ def render(df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
 
     _render_correlation(df_filtered, start_year, end_year)
 
-    section_heading(f"Cuadro resumen por departamento ({start_year}–{end_year})", margin_top=True, kicker="Tabla")
+    section_heading(f"Cuadro resumen por departamento ({start_year}–{end_year})", margin_top=True)
     st.dataframe(
         cagr_df,
         width="stretch",
@@ -122,10 +122,10 @@ PERSPECTIVE_HELP: dict[str, str] = {
 
 
 def _render_correlation(df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
-    section_heading("Matriz de correlación entre variables", margin_top=True, kicker="Estadística")
+    section_heading("Matriz de correlación entre variables", margin_top=True)
     section_sub(
-        "Mide qué tan juntas se mueven dos variables, de −1 (opuestas) a +1 (idénticas). Verde = relación positiva, "
-        "terracota = negativa, gris = sin relación. Los asteriscos indican significancia estadística."
+        "Mide qué tan juntas se mueven dos variables, de −1 (opuestas) a +1 (idénticas). Azul es una relación positiva, "
+        "naranja una negativa y gris ninguna. Los asteriscos indican significancia estadística."
     )
 
     c1, c2 = st.columns([1.35, 1])
@@ -147,7 +147,7 @@ def _render_correlation(df_filtered: pd.DataFrame, start_year: int, end_year: in
     col_chart, col_side = st.columns([1.45, 1], gap="medium")
     col_chart.plotly_chart(
         figures.correlation_heatmap(
-            analysis, f"Correlación de {method_label.split(' ')[0]} · {persp_label.lower()} ({start_year}–{end_year})"
+            analysis, f"Correlación de {method_label.split(' ')[0]} en {persp_label.lower()}, {start_year}–{end_year}"
         ),
         width="stretch",
         config=PLOTLY_CONFIG,
