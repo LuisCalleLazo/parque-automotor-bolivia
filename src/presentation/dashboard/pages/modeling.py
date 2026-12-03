@@ -20,8 +20,8 @@ from src.presentation.dashboard.components.html import (
 )
 from src.presentation.dashboard.labels import format_feature_name, format_model_name
 
-EXP_B_LABEL = "Experimento B — Predictivo a 1 año (usa cuántos autos había el año anterior)"
-EXP_A_LABEL = "Experimento A — Explicativo estructural (solo usa población, PIB y año, sin año previo)"
+EXP_B_LABEL = "Experimento B: predecir el año siguiente (usa el parque del año anterior)"
+EXP_A_LABEL = "Experimento A: explicar con población, PIB y año (sin el año anterior)"
 
 
 def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService) -> None:
@@ -29,7 +29,7 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     test_y0, test_y1 = benchmarks.exp_a.test_year_range
     test_label = f"{test_y0}–{test_y1}"
 
-    section_heading("Evaluación de modelos predictivos y explicativos", kicker="Modelado")
+    section_heading("Evaluación de modelos predictivos y explicativos")
     render_html(
         f"""
         <div class="editorial-callout">
@@ -59,8 +59,8 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
                 "Error porcentual medio (MAPE)",
                 f"{best_row['Test_MAPE_pct']:.2f}%",
                 f"En validación previa: {best_row['CV_MAPE_pct']:.2f}%",
-                "accent",
-                "warm",
+                "",
+                "",
             ),
             ("Ajuste global (R² en prueba)", f"{best_row['Test_R2']:.4f}", f"R² ajustado: {best_row['Test_R2_Adj']:.4f}", "", ""),
             ("Error absoluto medio (MAE)", f"{best_row['Test_MAE']:,.0f} veh.", f"RMSE: {best_row['Test_RMSE']:,.0f} veh.", "", ""),
@@ -69,7 +69,7 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     )
 
     worst_row = metrics_raw.iloc[-1]
-    section_heading(f"Tabla comparativa de los {len(metrics_view)} modelos ({test_label})", margin_top=True, kicker="Ranking")
+    section_heading(f"Tabla comparativa de los {len(metrics_view)} modelos ({test_label})", margin_top=True)
     section_sub(
         "Ordenados del más preciso al menos preciso según su error porcentual MAPE (%). "
         f"El mejor ({format_model_name(str(best_row['Modelo']))}) se equivoca {best_row['Test_MAPE_pct']:.2f}% en promedio; "
@@ -135,11 +135,11 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     render_chart_guide(
         [
             (
-                "Barra más corta y verde = mejor",
+                "Barra más corta y verde, mejor",
                 "un MAPE de 1% significa que el modelo se equivoca por unos 10 vehículos por cada 1,000 reales.",
             ),
             (
-                "Barras terracota",
+                "Barras naranjas",
                 "señalan departamentos donde el modelo tiene más dificultad, normalmente por su tamaño reducido o por cambios bruscos de ritmo.",
             ),
         ],
@@ -159,11 +159,11 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
             render_chart_guide(
                 [
                     (
-                        "Barra hacia la derecha (verde, positiva)",
+                        "Barra hacia la derecha (azul, positiva)",
                         "cuando ese factor sube (por ejemplo el PIB o el parque previo), la cantidad de vehículos estimados sube.",
                     ),
                     (
-                        "Barra hacia la izquierda (terracota, negativa) o en 0",
+                        "Barra hacia la izquierda (naranja, negativa) o en 0",
                         "ajusta el nivel base hacia abajo, o bien la regularización la anuló por no aportar información nueva.",
                     ),
                     (
@@ -184,7 +184,7 @@ CRITERION_OPTIONS: dict[str, str] = {
 
 
 def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: str, test_label: str) -> None:
-    section_heading("Matriz de confusión del ritmo de crecimiento", margin_top=True, kicker="Clasificación")
+    section_heading("Matriz de confusión del ritmo de crecimiento", margin_top=True)
     section_sub(
         "Los modelos estiman cantidades, no categorías. Para evaluarlos como clasificador, cada departamento-año del "
         f"periodo de prueba ({test_label}) se etiqueta según su crecimiento anual en Bajo, Moderado o Alto (terciles), y "
@@ -208,7 +208,7 @@ def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: st
     q1, q2 = report.thresholds_pct
     render_cards_grid(
         [
-            ("Exactitud (accuracy)", f"{report.accuracy * 100:.1f}%", f"{report.n_correct} de {report.n_obs} aciertos · azar ≈ 33%", "", ""),
+            ("Exactitud (accuracy)", f"{report.accuracy * 100:.1f}%", f"{report.n_correct} de {report.n_obs} aciertos (al azar, ≈ 33%)", "", ""),
             ("F1 macro", f"{report.macro_f1:.3f}", f"Exactitud balanceada: {report.balanced_accuracy * 100:.1f}%", "", ""),
             (
                 "Sesgo del ritmo estimado",
@@ -224,7 +224,7 @@ def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: st
 
     col_chart, col_side = st.columns([1.3, 1], gap="medium")
     col_chart.plotly_chart(
-        figures.confusion_matrix_heatmap(report, f"Crecimiento real vs. estimado · {model_label}"),
+        figures.confusion_matrix_heatmap(report, f"Crecimiento real frente al estimado con {model_label}"),
         width="stretch",
         config=PLOTLY_CONFIG,
     )
@@ -239,7 +239,7 @@ def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: st
                 "Categorías reales",
                 f"Bajo < {q1:.2f}% ≤ Moderado < {q2:.2f}% ≤ Alto, según el crecimiento anual observado (~{report.n_obs // 3} casos por categoría).",
             ),
-            ("Diagonal con borde dorado", "son los aciertos; todo lo que queda fuera son confusiones."),
+            ("Diagonal con borde ocre", "son los aciertos; todo lo que queda fuera son confusiones."),
             ("Color", "intensidad = porcentaje de la fila (cuántos casos de cada categoría real fueron reconocidos)."),
             ("Criterio activo", criterion_rule),
         ],
@@ -294,7 +294,7 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
     target_year = base_year + 1
 
     st.divider()
-    section_heading(f"Simulador práctico de proyección para {target_year}", kicker="Simulador")
+    section_heading(f"Simulador práctico de proyección para {target_year}")
     section_sub(
         f"Mueve los controles para ensayar qué pasaría con el parque automotor de un departamento en {target_year} "
         "según cuánto crezcan su economía (PIB) y su población."
@@ -317,14 +317,14 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
     render_cards_grid(
         [
             (
-                f"Cierre real {proj.base_year} · {sim_dept}",
+                f"{sim_dept}, cierre real {proj.base_year}",
                 f"{int(round(proj.base_vehicles)):,} veh.",
                 f"Motorización {proj.base_year}: {proj.base_motorization:.1f} / 1,000 hab.",
                 "",
                 "",
             ),
             (
-                f"Proyección {proj.target_year} · {format_model_name(proj.predictive_model)}",
+                f"Proyección {proj.target_year} ({format_model_name(proj.predictive_model)})",
                 f"{int(round(proj.predictive_value)):,} veh.",
                 f"{proj.delta_vehicles:+,.0f} veh. ({proj.delta_pct:+.2f}% vs. {proj.base_year})",
                 "",
@@ -338,11 +338,11 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
                 "",
             ),
             (
-                f"Comparación sin año previo · {format_model_name(proj.structural_model)}",
+                f"Sin año previo ({format_model_name(proj.structural_model)})",
                 f"{int(round(proj.structural_value)):,} veh.",
                 "Modelo estructural de árboles (acotado a 2020)",
-                "accent",
-                "warm",
+                "",
+                "",
             ),
         ],
         columns=4,

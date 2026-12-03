@@ -13,7 +13,7 @@ COLS_TO_SHOW: list[str] = list(PANEL_COLUMNS)
 
 
 def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, status: DatasetStatus | None) -> None:
-    section_heading("Base de datos limpia y guía de columnas", kicker="Datos")
+    section_heading("Base de datos limpia y guía de columnas")
     section_sub(
         f"Mostrando {len(df_filtered)} registros activos ({df_filtered['departamento'].nunique()} departamentos, "
         f"{int(df_filtered['anio'].min())}–{int(df_filtered['anio'].max())}). Puedes ordenar cualquier columna "
@@ -60,7 +60,7 @@ def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, status: DatasetStat
     n_years, n_depts = y1 - y0 + 1, int(df_full["departamento"].nunique())
 
     st.divider()
-    section_heading("Fuentes oficiales y auditoría", kicker="Trazabilidad")
+    section_heading("Fuentes oficiales y auditoría")
     st.markdown(
         f"""
 | Archivo fuente (`data/raw/`) | Institución | Cobertura cruda | Rol en el estudio |
@@ -93,7 +93,7 @@ def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, status: DatasetStat
             st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
 
     st.divider()
-    section_heading("Qué significa cada columna", kicker="Diccionario")
+    section_heading("Qué significa cada columna")
     st.markdown(
         """
 * **`vehiculos`**: Total de vehículos registrados en circulación en ese departamento y año.

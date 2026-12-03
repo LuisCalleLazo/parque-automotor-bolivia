@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import html
 import math
 from dataclasses import dataclass
 
@@ -9,6 +10,7 @@ import pandas as pd
 import streamlit as st
 
 from src.application.dto import KpiSummary
+from src.application.services.analytics_service import top_departments
 from src.domain.entities.department import EJE_TRONCAL
 from src.presentation.dashboard.components.html import render_cards_grid, render_html
 
@@ -27,25 +29,33 @@ class DashboardFilters:
 
 
 def render_hero(df: pd.DataFrame, n_figures: int) -> None:
-    """Cabecera editorial del observatorio (metadatos calculados desde los datos)."""
+    """Cabecera como letrero verde de carretera: los departamentos con más vehículos, como destinos."""
     y0, y1 = int(df["anio"].min()), int(df["anio"].max())
     n_depts = int(df["departamento"].nunique())
+    top, total = top_departments(df, y1, n=3)
+    rows = "".join(
+        f'<li class="sign-row"><span>{html.escape(name)}</span><span class="sign-value">{value:,.0f}</span></li>'
+        for name, value in top
+    )
     render_html(
         f"""
-        <div class="editorial-hero">
-            <div class="hero-kicker">Observatorio Estadístico · Bolivia {y0}–{y1}</div>
-            <h1>Parque Automotor de Bolivia</h1>
-            <p class="hero-subtitle">
-                Estudio econométrico y predictivo sobre los nueve departamentos del país, integrando registros
-                oficiales del <strong>INE / RUAT</strong> y <strong>CEPALSTAT</strong>. Cada sección incluye
-                guías prácticas para que cualquier persona pueda interpretar de forma directa qué significan las
-                tendencias, los quiebres históricos y las proyecciones de los modelos.
-            </p>
-            <div class="hero-meta-bar">
-                <span><strong>Cobertura:</strong> {y0}–{y1} ({len(df)} observaciones)</span>
-                <span><strong>Ámbito:</strong> {n_depts} departamentos oficiales</span>
-                <span><strong>Auditoría:</strong> Conciliación nacional exacta (0.0 veh.)</span>
-                <span><strong>Archivo visual:</strong> {n_figures} figuras oficiales en 300 DPI</span>
+        <div class="road-sign">
+            <div class="road-sign-inner">
+                <div>
+                    <h1>Parque automotor de Bolivia</h1>
+                    <p class="road-sign-lede">
+                        Cuántos vehículos hay en cada departamento entre {y0} y {y1}, cómo se relacionan con la
+                        población y la economía, y qué tan bien se pueden anticipar. {n_depts} departamentos,
+                        {len(df)} registros oficiales del <strong>INE (RUAT)</strong> y <strong>CEPALSTAT</strong>.
+                    </p>
+                </div>
+                <div>
+                    <ul class="sign-rows">
+                        {rows}
+                        <li class="sign-row total"><span>Bolivia</span><span class="sign-value">{total:,.0f}</span></li>
+                    </ul>
+                    <div class="sign-caption">Vehículos registrados en {y1}</div>
+                </div>
             </div>
         </div>
         """
@@ -56,11 +66,9 @@ def render_sidebar_filters(df: pd.DataFrame) -> DashboardFilters:
     """Barra lateral sobria con los controles esenciales de filtrado."""
     render_html(
         """
-        <div class="sidebar-kicker">Panel de Control</div>
-        <div class="sidebar-title">Filtros de exploración</div>
+        <div class="sidebar-title">Filtros</div>
         <div class="sidebar-note">
-            Ajusta qué departamentos y qué rango de años quieres analizar. Todos los indicadores
-            superiores y gráficos interactivos responderán al instante.
+            Elige departamentos y años. Los indicadores, los gráficos y sus explicaciones se recalculan solos.
         </div>
         """,
         container=st.sidebar,
@@ -103,9 +111,7 @@ def render_sidebar_filters(df: pd.DataFrame) -> DashboardFilters:
     render_html(
         """
         <div class="sidebar-card">
-            <div style="font-size:0.7rem; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:#114B47; margin-bottom:0.4rem;">
-                Referencia Rápida
-            </div>
+            <h4>Referencia</h4>
             <strong>Fuentes:</strong> INE Bolivia (RUAT y Población) y CEPALSTAT (PIB).<br>
             <strong>Eje Troncal:</strong> Santa Cruz, La Paz y Cochabamba.<br>
             <strong>Mejor modelo a 1 año:</strong> Regresión Lasso (error medio de solo 2.51%).
@@ -122,14 +128,14 @@ def render_kpis(kpi: KpiSummary) -> None:
     s, e = kpi.start_year, kpi.end_year
     cards = [
         (
-            f"Parque Automotor ({e})",
+            f"Vehículos en {e}",
             f"{int(round(kpi.vehicles_end)):,}",
             f"{kpi.multiplier:.2f}× respecto a {s}" if has_span else "Corte anual único",
             "",
             "",
         ),
         (
-            f"Tasa de Motorización ({e})",
+            f"Vehículos por 1,000 hab. en {e}",
             f"{kpi.motorization_end:.1f}",
             f"{kpi.motorization_end - kpi.motorization_start:+.1f} veh. por 1,000 hab."
             if has_span
@@ -138,23 +144,23 @@ def render_kpis(kpi: KpiSummary) -> None:
             "",
         ),
         (
-            f"Crecimiento Anual ({s}–{e})",
+            f"Crecimiento anual medio {s}–{e}",
             f"{kpi.cagr_pct:.2f}%" if not math.isnan(kpi.cagr_pct) else "N/D",
             f"{int(round(kpi.vehicles_end - kpi.vehicles_start)):+,} vehículos nuevos" if has_span else "Requiere ≥ 2 años",
             "",
             "",
         ),
         (
-            f"Concentración Eje Troncal ({e})",
+            f"Peso del Eje Troncal en {e}",
             f"{kpi.eje_share_end_pct:.2f}%",
             f"{kpi.eje_share_end_pct - kpi.eje_share_start_pct:+.2f} pts frente a {s}" if has_span else "Sobre total nacional",
-            "accent",
-            "warm",
+            "",
+            "",
         ),
         (
-            f"PIB per Cápita ({e})",
+            f"PIB por habitante en {e}",
             f"${kpi.gdp_pc_end:,.0f}",
-            f"{kpi.gdp_pc_change_pct:+.1f}% USD/hab. vs. {s}" if has_span else "USD por habitante",
+            f"{kpi.gdp_pc_change_pct:+.1f}% frente a {s}" if has_span else "USD por habitante",
             "",
             "",
         ),

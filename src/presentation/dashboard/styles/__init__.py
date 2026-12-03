@@ -5,16 +5,19 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-COLOR_PRIMARY = "#114B47"
-COLOR_SECONDARY = "#2B5B84"
-COLOR_ACCENT = "#C2572D"
-COLOR_GOLD = "#B88628"
-COLOR_INK = "#1A2428"
-COLOR_MUTED = "#5A676E"
-COLOR_BORDER = "#E4DFD3"
-COLOR_GRID = "#EFECE4"
-COLOR_SAND = "#C9B99B"
-COLOR_CLAY = "#C28B5B"
+# Señalética vial: verde de letrero, amarillo de vía (solo acentos de interfaz),
+# naranja de cono para alertas/valores negativos y azul acero para "Resto del país".
+COLOR_PRIMARY = "#0A5C44"
+COLOR_SECONDARY = "#2E5E8C"
+COLOR_ACCENT = "#B9471A"
+COLOR_GOLD = "#9A6B00"
+COLOR_INK = "#1D2329"
+COLOR_MUTED = "#59626A"
+COLOR_BORDER = "#D5D9D3"
+COLOR_GRID = "#ECEEEA"
+COLOR_REST = "#7F9DBB"
+COLOR_SAND = COLOR_REST
+COLOR_CLAY = COLOR_REST
 
 DEPT_PALETTE: dict[str, str] = {
     "Santa Cruz": "#114B47",
@@ -28,20 +31,21 @@ DEPT_PALETTE: dict[str, str] = {
     "Pando": "#B4536E",
 }
 
-# Divergente (polaridad): terracota ← gris neutro → verde petróleo. Nunca un tono en el punto medio.
+# Divergente (polaridad): naranja ← gris neutro → azul. Par seguro para daltonismo;
+# nunca un tono en el punto medio.
 DIVERGING_SCALE: list[list[object]] = [
-    [0.0, "#9E3F1D"],
-    [0.25, "#D98A68"],
-    [0.5, "#F2F0EB"],
-    [0.75, "#6FA39C"],
-    [1.0, "#0D3835"],
+    [0.0, "#9C3A12"],
+    [0.25, "#E0956F"],
+    [0.5, "#F1F2EF"],
+    [0.75, "#7FA6CC"],
+    [1.0, "#1D4E7A"],
 ]
-# Secuencial (magnitud): un solo tono, de claro a oscuro.
+# Secuencial (magnitud): un solo tono verde, de claro a oscuro.
 SEQUENTIAL_SCALE: list[list[object]] = [
-    [0.0, "#F4F1EA"],
-    [0.35, "#BFD7D3"],
-    [0.7, "#4F8C85"],
-    [1.0, "#0D3835"],
+    [0.0, "#F2F4F1"],
+    [0.35, "#B9D4C8"],
+    [0.7, "#4C8C74"],
+    [1.0, "#07473A"],
 ]
 
 _CSS_PATH = Path(__file__).with_name("editorial.css")

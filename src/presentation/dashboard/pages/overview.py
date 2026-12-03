@@ -25,7 +25,7 @@ METRIC_OPTIONS: dict[str, str] = {
 
 
 def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, start_year: int, end_year: int, show_breaks: bool) -> None:
-    section_heading("Trayectoria histórica y dinámica nacional", kicker="Panorama")
+    section_heading("Trayectoria histórica y dinámica nacional")
     section_sub(
         "Observa cómo evolucionó la cantidad de vehículos año por año, cuándo ocurrieron saltos atípicos "
         "y cuánto concentra el Eje Troncal. Las explicaciones bajo cada gráfico se recalculan con tus filtros."
@@ -72,7 +72,7 @@ def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, start_year: int, en
         [
             (
                 "Barra alta",
-                "ese año entraron muchos más vehículos de lo habitual (la barra dorada es 2011, la terracota 2020).",
+                "ese año entraron muchos más vehículos de lo habitual (la barra ocre es 2011 y la naranja, 2020).",
             ),
             (
                 "Barra baja pero positiva",

@@ -12,12 +12,11 @@ from src.domain.entities.department import REGION_EJE_TRONCAL, REGION_RESTO
 from src.presentation.dashboard.charts.base import style_editorial_figure
 from src.presentation.dashboard.styles import (
     COLOR_ACCENT,
-    COLOR_CLAY,
     COLOR_GOLD,
     COLOR_INK,
     COLOR_MUTED,
     COLOR_PRIMARY,
-    COLOR_SAND,
+    COLOR_REST,
     DEPT_PALETTE,
     DIVERGING_SCALE,
     SEQUENTIAL_SCALE,
@@ -45,9 +44,9 @@ def evolution_line(
         markers=True,
         color_discrete_map=DEPT_PALETTE,
         labels={"anio": "Año", metric_col: metric_label, "departamento": "Departamento"},
-        title=f"Evolución por departamento · {metric_label} ({start_year}–{end_year})",
+        title=f"{metric_label} por departamento, {start_year}–{end_year}",
     )
-    fig.update_traces(line=dict(width=2.3), marker=dict(size=5))
+    fig.update_traces(line=dict(width=2), marker=dict(size=5))
     style_editorial_figure(fig, height=450, has_legend=True)
     fig.update_layout(hovermode="x unified")
     if log_scale:
@@ -60,7 +59,7 @@ def evolution_line(
                 line_dash="dash",
                 line_color=COLOR_GOLD,
                 line_width=1.6,
-                annotation_text="2011 · Ley 133 (Nacionalización)",
+                annotation_text="2011: Ley 133, nacionalización",
                 annotation_position="top left",
                 annotation_font=dict(size=11, color=COLOR_GOLD),
             )
@@ -70,7 +69,7 @@ def evolution_line(
                 line_dash="dot",
                 line_color=COLOR_ACCENT,
                 line_width=1.6,
-                annotation_text="2020 · Pandemia COVID-19",
+                annotation_text="2020: pandemia",
                 annotation_position="top right",
                 annotation_font=dict(size=11, color=COLOR_ACCENT),
             )
@@ -99,7 +98,7 @@ def yoy_growth_bars(national: pd.DataFrame) -> go.Figure:
         )
     )
     fig.update_layout(
-        title="Variación interanual del parque automotor (%)",
+        title="Crecimiento del parque respecto al año anterior (%)",
         xaxis_title="Año",
         yaxis_title="Crecimiento anual (%)",
     )
@@ -114,7 +113,7 @@ def regional_area(regional: pd.DataFrame) -> go.Figure:
         x="anio",
         y="vehiculos",
         color="region",
-        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_SAND},
+        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_REST},
         labels={"anio": "Año", "vehiculos": "Vehículos registrados", "region": ""},
         title="Eje Troncal frente al resto del país",
     )
@@ -132,7 +131,7 @@ def cagr_bars(cagr_df: pd.DataFrame, start_year: int, end_year: int) -> go.Figur
         color="Región",
         orientation="h",
         text=data["CAGR Vehículos (%)"].map(lambda v: f"{v:.2f}%"),
-        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_CLAY},
+        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_REST},
         title=f"Crecimiento anual compuesto ({start_year}–{end_year})",
     )
     fig.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
@@ -152,7 +151,7 @@ def motorization_bars(cagr_df: pd.DataFrame, end_year: int) -> go.Figure:
         color="Región",
         orientation="h",
         text=data[col].map(lambda v: f"{v:.1f}"),
-        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_ACCENT},
+        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_REST},
         title=f"Motorización en {end_year} (veh. por 1,000 hab.)",
     )
     fig.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
@@ -176,7 +175,7 @@ def gdp_vs_motorization_bubble(df_snap: pd.DataFrame, snap_year: int) -> go.Figu
         color="region",
         text="departamento",
         size_max=54,
-        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_ACCENT},
+        color_discrete_map={REGION_EJE_TRONCAL: COLOR_PRIMARY, REGION_RESTO: COLOR_REST},
         hover_data={
             "vehiculos": ":,",
             "poblacion": ":,",
@@ -189,7 +188,7 @@ def gdp_vs_motorization_bubble(df_snap: pd.DataFrame, snap_year: int) -> go.Figu
             "tasa_motorizacion": "Tasa de motorización (vehículos / 1,000 hab.)",
             "region": "",
         },
-        title=f"PIB per cápita frente a motorización ({snap_year}) · El tamaño del círculo indica el parque total",
+        title=f"Ingreso por habitante y motorización en {snap_year} (el tamaño del círculo es el parque total)",
     )
     fig.update_traces(
         textposition="top center",
@@ -218,7 +217,7 @@ def real_vs_predicted(pred_df: pd.DataFrame, model_label: str, test_label: str) 
             "departamento": "Departamento",
             "anio": "Año",
         },
-        title=f"Real frente a estimado · {model_label}",
+        title=f"Real frente a estimado con {model_label}",
     )
     fig.update_traces(marker=dict(size=9, opacity=0.88, line=dict(width=1, color="#FFFFFF")))
     fig.add_shape(type="line", x0=0, y0=0, x1=max_val, y1=max_val, line=dict(color=COLOR_MUTED, dash="dash", width=1.4))
@@ -237,8 +236,8 @@ def department_error_bars(dept_err_df: pd.DataFrame, model_label: str) -> go.Fig
         text=data["MAPE_pct"].map(lambda v: f"{v:.2f}%"),
         color="MAPE_pct",
         color_continuous_scale=[[0.0, COLOR_PRIMARY], [0.55, COLOR_GOLD], [1.0, COLOR_ACCENT]],
-        labels={"MAPE_pct": "Error porcentual medio — MAPE (%)", "departamento": ""},
-        title=f"Error MAPE (%) por departamento · {model_label}",
+        labels={"MAPE_pct": "Error porcentual medio, MAPE (%)", "departamento": ""},
+        title=f"Error medio por departamento (MAPE %), {model_label}",
     )
     fig.update_traces(textposition="outside", cliponaxis=False, textfont=dict(size=11, color=COLOR_INK))
     style_editorial_figure(fig, height=430, has_legend=False)
@@ -257,7 +256,7 @@ def coefficient_bars(top_coef: pd.DataFrame, model_label: str) -> go.Figure:
         color_continuous_scale=[[0.0, COLOR_ACCENT], [0.5, "#E8E3D9"], [1.0, COLOR_PRIMARY]],
         color_continuous_midpoint=0,
         labels={"coeficiente": "Impacto relativo (coeficiente estandarizado)", "variable_es": ""},
-        title=f"Factores con mayor peso en la fórmula · {model_label}",
+        title=f"Variables con más peso en {model_label}",
     )
     style_editorial_figure(fig, height=370, has_legend=False)
     fig.update_layout(coloraxis_showscale=False)
@@ -301,9 +300,9 @@ def correlation_heatmap(analysis: CorrelationAnalysis, title: str) -> go.Figure:
             hoverongaps=False,
             text=text,
             texttemplate="%{text}",
-            textfont=dict(size=12, family="Plus Jakarta Sans, sans-serif"),
+            textfont=dict(size=12, family="Overpass, sans-serif"),
             customdata=custom,
-            hovertemplate="<b>%{y} ↔ %{x}</b><br>r = %{z:+.3f}<br>%{customdata[0]} · n = %{customdata[1]}<extra></extra>",
+            hovertemplate="<b>%{y} ↔ %{x}</b><br>r = %{z:+.3f}<br>%{customdata[0]}, n = %{customdata[1]}<extra></extra>",
             colorbar=dict(
                 title=dict(text="r", side="top", font=dict(size=11, color=COLOR_MUTED)),
                 tickvals=[-1, -0.5, 0, 0.5, 1],
@@ -347,9 +346,9 @@ def confusion_matrix_heatmap(report: GrowthClassificationReport, title: str) -> 
             ygap=4,
             text=text,
             texttemplate="%{text}",
-            textfont=dict(size=15, family="Plus Jakarta Sans, sans-serif"),
+            textfont=dict(size=15, family="Overpass, sans-serif"),
             customdata=counts.astype(int),
-            hovertemplate="Real <b>%{y}</b> · estimado <b>%{x}</b><br>%{customdata} casos (%{z:.0%} de la fila)<extra></extra>",
+            hovertemplate="Real <b>%{y}</b>, estimado <b>%{x}</b><br>%{customdata} casos (%{z:.0%} de la fila)<extra></extra>",
             showscale=False,
         )
     )
