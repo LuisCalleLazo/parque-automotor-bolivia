@@ -17,6 +17,7 @@ from src.presentation.dashboard.styles import (
     COLOR_MUTED,
     COLOR_PRIMARY,
     COLOR_REST,
+    COLOR_SURFACE,
     DEPT_PALETTE,
     DIVERGING_SCALE,
     SEQUENTIAL_SCALE,
@@ -194,7 +195,7 @@ def gdp_vs_motorization_bubble(df_snap: pd.DataFrame, snap_year: int) -> go.Figu
         textposition="top center",
         cliponaxis=False,
         textfont=dict(size=11, color=COLOR_INK),
-        marker=dict(opacity=0.86, line=dict(width=1.3, color="#FFFFFF")),
+        marker=dict(opacity=0.86, line=dict(width=1.3, color=COLOR_SURFACE)),
     )
     style_editorial_figure(fig, height=440, has_legend=True)
     fig.update_xaxes(range=[max(0.0, x_min - x_pad), x_max + x_pad])
@@ -219,7 +220,7 @@ def real_vs_predicted(pred_df: pd.DataFrame, model_label: str, test_label: str) 
         },
         title=f"Real frente a estimado con {model_label}",
     )
-    fig.update_traces(marker=dict(size=9, opacity=0.88, line=dict(width=1, color="#FFFFFF")))
+    fig.update_traces(marker=dict(size=9, opacity=0.88, line=dict(width=1, color=COLOR_SURFACE)))
     fig.add_shape(type="line", x0=0, y0=0, x1=max_val, y1=max_val, line=dict(color=COLOR_MUTED, dash="dash", width=1.4))
     style_editorial_figure(fig, height=465, has_legend=True)
     fig.update_layout(margin=dict(l=36, r=28, t=56, b=118))
@@ -252,14 +253,12 @@ def coefficient_bars(top_coef: pd.DataFrame, model_label: str) -> go.Figure:
         x="coeficiente",
         y="variable_es",
         orientation="h",
-        color="coeficiente",
-        color_continuous_scale=[[0.0, COLOR_ACCENT], [0.5, "#E8E3D9"], [1.0, COLOR_PRIMARY]],
-        color_continuous_midpoint=0,
         labels={"coeficiente": "Impacto relativo (coeficiente estandarizado)", "variable_es": ""},
         title=f"Variables con más peso en {model_label}",
     )
+    # Signo por color (azul positivo, naranja negativo): legible sobre fondo oscuro.
+    fig.update_traces(marker_color=[COLOR_PRIMARY if v >= 0 else COLOR_ACCENT for v in top_coef["coeficiente"]])
     style_editorial_figure(fig, height=370, has_legend=False)
-    fig.update_layout(coloraxis_showscale=False)
     return fig
 
 
@@ -300,7 +299,7 @@ def correlation_heatmap(analysis: CorrelationAnalysis, title: str) -> go.Figure:
             hoverongaps=False,
             text=text,
             texttemplate="%{text}",
-            textfont=dict(size=12, family="Overpass, sans-serif"),
+            textfont=dict(size=12, family="Segoe UI, sans-serif"),
             customdata=custom,
             hovertemplate="<b>%{y} ↔ %{x}</b><br>r = %{z:+.3f}<br>%{customdata[0]}, n = %{customdata[1]}<extra></extra>",
             colorbar=dict(
@@ -346,7 +345,7 @@ def confusion_matrix_heatmap(report: GrowthClassificationReport, title: str) -> 
             ygap=4,
             text=text,
             texttemplate="%{text}",
-            textfont=dict(size=15, family="Overpass, sans-serif"),
+            textfont=dict(size=15, family="Segoe UI, sans-serif"),
             customdata=counts.astype(int),
             hovertemplate="Real <b>%{y}</b>, estimado <b>%{x}</b><br>%{customdata} casos (%{z:.0%} de la fila)<extra></extra>",
             showscale=False,

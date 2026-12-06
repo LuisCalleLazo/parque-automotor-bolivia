@@ -135,7 +135,7 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
     render_chart_guide(
         [
             (
-                "Barra más corta y verde, mejor",
+                "Barra más corta y azul, mejor",
                 "un MAPE de 1% significa que el modelo se equivoca por unos 10 vehículos por cada 1,000 reales.",
             ),
             (
@@ -239,7 +239,7 @@ def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: st
                 "Categorías reales",
                 f"Bajo < {q1:.2f}% ≤ Moderado < {q2:.2f}% ≤ Alto, según el crecimiento anual observado (~{report.n_obs // 3} casos por categoría).",
             ),
-            ("Diagonal con borde ocre", "son los aciertos; todo lo que queda fuera son confusiones."),
+            ("Diagonal con borde amarillo", "son los aciertos; todo lo que queda fuera son confusiones."),
             ("Color", "intensidad = porcentaje de la fila (cuántos casos de cada categoría real fueron reconocidos)."),
             ("Criterio activo", criterion_rule),
         ],

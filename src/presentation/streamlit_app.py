@@ -16,6 +16,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
 from src.application.services.analytics_service import compute_kpis, filter_panel  # noqa: E402
@@ -23,11 +24,15 @@ from src.core.config import get_settings  # noqa: E402
 from src.core.exceptions import AppError, ConfigurationError  # noqa: E402
 from src.presentation.dashboard import state  # noqa: E402
 from src.presentation.dashboard.components.data_panel import render_data_panel  # noqa: E402
-from src.presentation.dashboard.components.html import inject_editorial_css  # noqa: E402
+from src.presentation.dashboard.components.html import inject_editorial_css, render_empty_state  # noqa: E402
 from src.presentation.dashboard.components.layout import (  # noqa: E402
-    render_hero,
+    Page,
+    render_filter_bar,
     render_kpis,
-    render_sidebar_filters,
+    render_sidebar_nav,
+    render_sidebar_reference,
+    render_topbar,
+    reset_filters,
 )
 from src.presentation.dashboard.pages import departments, gallery, modeling, overview  # noqa: E402
 from src.presentation.dashboard.pages import data_explorer  # noqa: E402
@@ -80,49 +85,61 @@ def main() -> None:
         return
 
     container = state.get_container()
-    n_figures = len(container.figure_catalog.available())
-    render_hero(df_full, n_figures=n_figures)
-    filters = render_sidebar_filters(df_full)
+    page = render_sidebar_nav(df_full)
     render_data_panel(manual_sync_enabled=settings.enable_manual_sync, default_mode=settings.data_sync_mode)
+    render_sidebar_reference()
+    render_topbar(page, df_full)
 
-    if not filters.departments:
-        st.warning("Selecciona al menos un departamento en el panel lateral para visualizar los resultados.")
+    # Galería y Modelos trabajan con el estudio completo: la barra de filtros se dibuja
+    # oculta solo para conservar su estado al volver a las demás vistas.
+    filters = render_filter_bar(df_full, visible=page.key not in ("gallery", "models"))
+    if page.key == "gallery":
+        gallery.render(container.figure_catalog)
         return
-
-    df_filtered = filter_panel(df_full, filters.departments, filters.start_year, filters.end_year)
-    render_kpis(compute_kpis(df_full, df_filtered, filters.start_year, filters.end_year))
-
-    tab_overview, tab_depts, tab_models, tab_gallery, tab_data = st.tabs(
-        [
-            "Panorama y evolución",
-            "Departamentos",
-            "Modelos y simulador",
-            f"Galería ({n_figures})",
-            "Datos y metodología",
-        ]
-    )
-
-    with tab_overview:
-        overview.render(df_full, df_filtered, filters.start_year, filters.end_year, filters.show_breaks)
-
-    with tab_depts:
-        departments.render(df_filtered, filters.start_year, filters.end_year)
-
-    with tab_models:
+    if page.key == "models":
         try:
             modeling.render(df_full, state.load_benchmarks(version), container.modeling_service)
         except AppError as exc:
             st.error(exc.message)
+        return
 
-    with tab_gallery:
-        gallery.render(container.figure_catalog)
+    if not filters.departments:
+        render_empty_state(
+            "Ningún departamento seleccionado",
+            "Elige al menos un departamento en el filtro Departamentos o cambia Territorio a «Todo el país».",
+        )
+        _, center, _ = st.columns([2, 1, 2])
+        center.button("Restablecer filtros", type="primary", width="stretch", on_click=reset_filters, key="reset_empty")
+        return
 
-    with tab_data:
+    df_filtered = filter_panel(df_full, filters.departments, filters.start_year, filters.end_year)
+    _render_toolbar(page, df_filtered, filters.start_year, filters.end_year)
+
+    if page.key == "overview":
+        render_kpis(compute_kpis(df_full, df_filtered, filters.start_year, filters.end_year))
+        overview.render(df_full, df_filtered, filters.start_year, filters.end_year, filters.show_breaks)
+    elif page.key == "departments":
+        departments.render(df_filtered, filters.start_year, filters.end_year)
+    else:
         try:
             status = state.dataset_status()
         except AppError:
             status = None
         data_explorer.render(df_full, df_filtered, status)
+
+
+def _render_toolbar(page: Page, df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
+    """Acciones de la vista: descargar lo filtrado y volver a los filtros iniciales."""
+    with st.container(key="toolbar", horizontal=True, gap="small"):
+        st.download_button(
+            "Descargar datos filtrados",
+            data=df_filtered.to_csv(index=False).encode("utf-8"),
+            file_name=f"parque_automotor_{start_year}_{end_year}.csv",
+            mime="text/csv",
+            icon=":material/download:",
+            key=f"dl_{page.key}",
+        )
+        st.button("Restablecer filtros", icon=":material/filter_alt_off:", key=f"reset_{page.key}", on_click=reset_filters)
 
 
 if __name__ == "__main__":

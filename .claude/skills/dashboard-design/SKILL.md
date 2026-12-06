@@ -1,57 +1,86 @@
 ---
 name: dashboard-design
-description: Sistema visual del dashboard del parque automotor (señalética vial + anuario estadístico). Usar antes de tocar estilos, la cabecera, tarjetas, textos de interfaz o colores de gráficos en src/presentation, para mantener la identidad y no volver a la apariencia genérica.
+description: Sistema visual del dashboard del parque automotor (tema oscuro de herramienta de trabajo, inspirado en Azure DevOps). Usar antes de tocar estilos, navegación, tarjetas, filtros, textos de interfaz o colores de gráficos en src/presentation, para mantener la identidad y la estructura.
 ---
 
-# Diseño del dashboard: señalética vial + anuario estadístico
+# Diseño del dashboard: herramienta de trabajo en tema oscuro
 
-El tema es el parque de vehículos de Bolivia. La identidad sale de ese mundo: los letreros
-de carretera y los anuarios del INE. No es una landing page ni un SaaS.
+El usuario eligió como referencia la interfaz de Azure DevOps (modo oscuro): navegación
+lateral con íconos, barra superior con migas, barra de filtros horizontal, tarjetas con
+avatar cuadrado y listas de filas. Se imita la **estructura y el tono**, nunca la marca
+(sin logotipos, nombres ni íconos de Microsoft).
 
 ## Dónde vive
 
+- `.streamlit/config.toml`: tema base oscuro de Streamlit (widgets, tablas).
 - `src/presentation/dashboard/styles/editorial.css`: toda la CSS (variables en `:root`).
-- `src/presentation/dashboard/styles/__init__.py`: colores para Plotly y escalas.
-- `src/presentation/dashboard/charts/base.py`: estilo común de figuras.
-- `src/presentation/dashboard/components/`: cabecera (`layout.py`), hallazgos y tarjetas (`html.py`).
+- `src/presentation/dashboard/styles/__init__.py`: colores de Plotly, paleta por
+  departamento (`DEPT_PALETTE`, líneas) y avatares (`DEPT_AVATAR`, tonos oscuros).
+- `src/presentation/dashboard/components/layout.py`: navegación (`PAGES`), barra superior,
+  barra de filtros, tarjetas de indicadores y directorio de departamentos.
+- `src/presentation/dashboard/components/icons.py`: íconos SVG de trazo propios.
+
+## Estructura de la página
+
+```
+┌ barra lateral ───────┐┌ Bolivia / Parque automotor / Vista ─────── Datos hasta 2024 ┐
+│ marca                ││ Título de la vista                                          │
+│ [PA] proyecto        ││ subtítulo                                                    │
+│ ▌Panorama            ││ ┌ filtros: Territorio | Departamentos | Años | Quiebres ┐   │
+│  Departamentos       ││ └──────────────────────────────────────────────────────┘   │
+│  Modelos             ││ ⤓ Descargar datos filtrados   ⊘ Restablecer filtros        │
+│  Galería             ││ [tarjetas con avatar] / [directorio: tarjetas + filas]      │
+│  Datos               ││ secciones con gráficos y hallazgos                          │
+│ Gestión de datos ▸   ││                                                             │
+└──────────────────────┘└─────────────────────────────────────────────────────────────┘
+```
+
+- La navegación es un `st.radio` con clave `nav` estilizado como lista (no `st.tabs`).
+- Galería y Modelos usan el estudio completo: su barra de filtros se dibuja **oculta**
+  (`filterbar_hidden`) solo para que Streamlit conserve el estado de los filtros.
+- Los widgets de filtro nunca se desmontan: si una ejecución no dibuja un widget con
+  clave, Streamlit recupera un valor viejo. Ocultar con CSS (`*_hidden`), no omitir.
+- Valores iniciales por `st.session_state.setdefault`, sin `default=` en los widgets;
+  restablecer = **asignar** los valores por defecto (borrar la clave no refresca el navegador).
 
 ## Tokens
 
 | Token | Hex | Uso |
 | --- | --- | --- |
-| Concreto | `#E8EAE6` | Fondo de la app |
-| Papel | `#FFFFFF` | Hojas: gráficos, tablas, franja de indicadores |
-| Asfalto | `#1D2329` | Texto principal, botón segmentado activo |
-| Grafito | `#59626A` | Texto secundario |
-| Verde letrero | `#0A5C44` | Cabecera, Eje Troncal, valores positivos |
-| Amarillo vía | `#F2C230` | Solo pestaña activa y foco del teclado |
-| Ocre | `#9A6B00` | 2011 (nacionalización), avisos suaves |
-| Naranja cono | `#B9471A` | Alertas, 2020, valores negativos |
-| Azul acero | `#7F9DBB` | "Resto del país" |
+| Fondo | `#1F1F1F` | Lienzo principal |
+| Navegación | `#262626` | Barra lateral; activo `#383838` con borde izquierdo azul |
+| Superficie | `#2B2B2B` | Tarjetas, gráficos, directorio |
+| Superficie 2 | `#323232` | Barra de filtros |
+| Borde | `#3A3A3A` | Separadores de 1 px |
+| Texto | `#F0F0F0` / `#C8C8C8` / `#9B9B9B` | Principal / secundario / terciario |
+| Acento | `#2F86DB` (`#0F6CBD` en botones) | Selección, acciones, Eje Troncal |
+| Enlace | `#6CB4F5` | Enlaces e "Cómo leer este gráfico" |
+| Estado | `#6CCB5F` / `#F7A23C` / `#F1707B` | Positivo / alerta / error |
 
-- Tipografía: **Overpass** en todo (heredera de la rotulación de carreteras). Títulos 800,
-  texto 400–600, cifras tabulares. No añadir una segunda familia ni una serif.
-- Escala divergente: naranja ↔ gris ↔ azul (segura para daltonismo). Secuencial: un solo verde.
-- Paleta por departamento (`DEPT_PALETTE`): no cambiarla; el color sigue a la entidad.
+- Tipografía del sistema: **Segoe UI** (con alternativas del sistema). Títulos 600, sin mayúsculas sostenidas.
+- Radios de 2–4 px; sombra mínima de elevación solo en tarjetas (como Fluent), nada de degradados.
+- Avatares: cuadrados de 32–36 px, texto blanco. Indicadores: ícono SVG; departamentos:
+  iniciales con su tono de `DEPT_AVATAR` (el mismo tono que su línea en los gráficos).
+- Gráficos: fondo transparente sobre la superficie, rejilla `#383838`, texto claro.
+  Divergente naranja ↔ gris oscuro ↔ azul; secuencial azul. Los extremos no pasan de un
+  tono medio para que el texto blanco de las celdas siga siendo legible.
 
 ## Reglas
 
-1. **Un solo elemento llamativo**: la cabecera es un letrero verde de carretera con borde blanco
-   interior, con los departamentos con más vehículos como "destinos". Todo lo demás es sobrio.
-2. Hojas blancas con borde de 1 px y radio 8 px. **Sin sombras**, sin degradados decorativos.
-3. **Sin animaciones de entrada** ni elevación al pasar el cursor. Solo movimiento que responde a
-   una acción (abrir "Cómo leer este gráfico", cambiar de pestaña).
-4. **Nada de mayúsculas sostenidas** ni antetítulos sobre cada encabezado. Todo en tipo oración.
-5. **No unir textos con "·"** ni usar "→" en botones o títulos. Usar comas, dos puntos o paréntesis.
-6. Los indicadores van en **una franja** con divisiones, no en tarjetas sueltas.
-7. Los hallazgos bajo cada gráfico son **una lista** con un marcador: cuadrado verde (positivo),
-   rombo naranja (alerta) o cuadrado gris (neutro). Forma más color, nunca solo color.
-8. Los textos describen qué ve la persona, en lenguaje llano; las cifras se calculan
-   (`src/application/services/insights_service.py`), nunca se escriben a mano.
-9. Si un texto de interfaz menciona un color de gráfico ("la barra ocre"), debe coincidir con la paleta.
+1. Tipo oración en todo; sin "·" para unir textos ni "→" en botones.
+2. Cada vista: migas + título + subtítulo de una línea que diga qué se ve en ella.
+3. Las acciones de la barra de herramientas son reales (descargar, restablecer); no añadir botones decorativos.
+4. Estados vacíos con ícono, título, qué hacer y un botón que lo resuelva.
+5. Los hallazgos bajo cada gráfico son una lista con marcador: círculo verde (positivo),
+   rombo ámbar (alerta), círculo gris (neutro). Las cifras se calculan en
+   `src/application/services/insights_service.py`, nunca a mano.
+6. Si un texto menciona un color de gráfico ("la barra amarilla"), debe coincidir con la paleta.
+7. Streamlit cambia su DOM entre versiones: al estilizar un widget, inspeccionar su
+   estructura real (p. ej. pestañas y radios usan react-aria desde 1.50).
 
 ## Antes de dar por terminado un cambio visual
 
-- Abrir el dashboard (skill `run-dashboard`) y revisar las cinco pestañas con capturas.
-- Comprobar que ningún título de gráfico se corta en las columnas de media anchura.
+- Abrir el dashboard (skill `run-dashboard`), recorrer las cinco vistas y tomar capturas.
+- Probar: cambiar filtros, saltar a Modelos/Galería y volver (los filtros deben seguir igual),
+  vaciar Departamentos (estado vacío) y "Restablecer filtros".
 - `pytest -q` debe seguir pasando.

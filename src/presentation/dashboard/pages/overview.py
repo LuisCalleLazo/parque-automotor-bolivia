@@ -72,7 +72,7 @@ def render(df_full: pd.DataFrame, df_filtered: pd.DataFrame, start_year: int, en
         [
             (
                 "Barra alta",
-                "ese año entraron muchos más vehículos de lo habitual (la barra ocre es 2011 y la naranja, 2020).",
+                "ese año entraron muchos más vehículos de lo habitual (la barra amarilla es 2011 y la naranja, 2020).",
             ),
             (
                 "Barra baja pero positiva",
