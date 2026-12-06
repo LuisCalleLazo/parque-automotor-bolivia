@@ -17,6 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from src.application.dto import DatasetStatus, InitializationResult, ModelingBenchmarks, SyncReport
+from src.application.services.econometrics_service import ElasticityModel, estimate_income_elasticity
 from src.container import AppContainer, build_container
 from src.core.config import get_settings
 from src.core.exceptions import ConfigurationError
@@ -57,6 +58,12 @@ def load_panel(version: str) -> pd.DataFrame:  # noqa: ARG001 - la versión es l
 @st.cache_resource(show_spinner="Cargando modelos validados (Experimentos A y B)...", max_entries=2)
 def load_benchmarks(version: str) -> ModelingBenchmarks:
     return get_container().modeling_service.get_benchmarks(load_panel(version))
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_elasticity(version: str) -> ElasticityModel:
+    """Modelo de elasticidades (rápido de estimar); se recalcula solo si cambian los datos."""
+    return estimate_income_elasticity(load_panel(version))
 
 
 @st.cache_data(ttl=_TTL, show_spinner=False)

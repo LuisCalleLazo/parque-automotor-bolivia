@@ -98,7 +98,9 @@ def main() -> None:
         return
     if page.key == "models":
         try:
-            modeling.render(df_full, state.load_benchmarks(version), container.modeling_service)
+            modeling.render(
+                df_full, state.load_benchmarks(version), container.modeling_service, state.load_elasticity(version)
+            )
         except AppError as exc:
             st.error(exc.message)
         return

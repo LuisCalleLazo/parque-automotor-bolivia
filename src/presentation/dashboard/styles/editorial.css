@@ -442,6 +442,69 @@ section[data-testid="stSidebar"] [data-testid="stSidebarHeader"] {
     }
 }
 
+/* Variables del estudio (rol, nombre, modelos, efecto esperado) */
+.var-list {
+    background: var(--surface);
+    border-radius: var(--radius);
+    overflow: hidden;
+    margin-bottom: 1.1rem;
+}
+.var-row {
+    display: grid;
+    grid-template-columns: 150px minmax(0, 1fr) 170px 150px;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.65rem 1rem;
+    border-top: 1px solid var(--border);
+}
+.var-row:first-child {
+    border-top: none;
+}
+.role-chip {
+    justify-self: start;
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 0.15rem 0.5rem;
+    border-radius: 2px;
+}
+.role-chip.dep {
+    background: rgba(247, 162, 60, 0.18);
+    color: #F7C27A;
+}
+.role-chip.ind {
+    background: rgba(47, 134, 219, 0.22);
+    color: #9CCBF5;
+}
+.role-chip.ctl {
+    background: rgba(155, 155, 155, 0.18);
+    color: var(--text-2);
+}
+.var-name {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text);
+}
+.var-desc {
+    font-size: 0.8rem;
+    color: var(--text-3);
+}
+.var-meta {
+    font-size: 0.74rem;
+    color: var(--text-3);
+}
+.var-meta b {
+    display: block;
+    font-size: 0.84rem;
+    font-weight: 600;
+    color: var(--text-2);
+}
+@media (max-width: 1000px) {
+    .var-row {
+        grid-template-columns: 1fr;
+        gap: 0.3rem;
+    }
+}
+
 /* Estado vacío */
 .empty-state {
     text-align: center;
