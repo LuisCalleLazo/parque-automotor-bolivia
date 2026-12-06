@@ -369,3 +369,77 @@ def confusion_matrix_heatmap(report: GrowthClassificationReport, title: str) -> 
     fig.update_yaxes(showgrid=False, autorange="reversed", title_text="", linecolor="rgba(0,0,0,0)", tickfont=dict(size=12))
     fig.update_layout(plot_bgcolor="rgba(0,0,0,0)", margin=dict(l=32, r=24, t=64, b=40))
     return fig
+
+
+def scenario_sensitivity(
+    curve: pd.DataFrame,
+    *,
+    central: float,
+    baseline_gdp_pct: float,
+    assumed_gdp_pct: float,
+    assumed_value: float,
+    target_year: int,
+    department: str,
+) -> go.Figure:
+    """Vehículos proyectados según el crecimiento del PIB: escenario por elasticidades vs. pronóstico central."""
+    fig = go.Figure()
+    fig.add_trace(
+        go.Scatter(
+            x=list(curve["pib_pct"]) + list(curve["pib_pct"][::-1]),
+            y=list(curve["alto"]) + list(curve["bajo"][::-1]),
+            fill="toself",
+            fillcolor="rgba(79,155,232,0.16)",
+            line=dict(width=0),
+            hoverinfo="skip",
+            name="Rango (IC 95% de β)",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=curve["pib_pct"],
+            y=curve["escenario"],
+            mode="lines",
+            line=dict(color=COLOR_PRIMARY, width=2.5),
+            name="Escenario por elasticidades",
+            hovertemplate="PIB %{x:+.1f}%<br><b>%{y:,.0f}</b> vehículos<extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[curve["pib_pct"].min(), curve["pib_pct"].max()],
+            y=[central, central],
+            mode="lines",
+            line=dict(color=COLOR_MUTED, width=1.6, dash="dash"),
+            name="Pronóstico central (Lasso)",
+            hovertemplate="Pronóstico central: <b>%{y:,.0f}</b><extra></extra>",
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=[assumed_gdp_pct],
+            y=[assumed_value],
+            mode="markers",
+            marker=dict(size=11, color=COLOR_PRIMARY, line=dict(width=2, color=COLOR_SURFACE)),
+            name="Tu supuesto",
+            hovertemplate="Tu supuesto: PIB %{x:+.1f}%<br><b>%{y:,.0f}</b> vehículos<extra></extra>",
+        )
+    )
+    fig.add_vline(
+        x=baseline_gdp_pct,
+        line_dash="dot",
+        line_color=COLOR_GOLD,
+        line_width=1.4,
+        annotation_text=f"Ritmo reciente {baseline_gdp_pct:+.1f}%",
+        annotation_position="top left",
+        annotation_font=dict(size=11, color=COLOR_GOLD),
+    )
+    fig.update_layout(
+        title=f"{department}: vehículos en {target_year} según el crecimiento del PIB",
+        xaxis_title="Crecimiento supuesto del PIB (%)",
+        yaxis_title=f"Vehículos en {target_year}",
+        hovermode="closest",
+    )
+    style_editorial_figure(fig, height=420, has_legend=True)
+    fig.update_xaxes(ticksuffix="%", zeroline=False)
+    fig.update_yaxes(tickformat=",.0f")
+    return fig

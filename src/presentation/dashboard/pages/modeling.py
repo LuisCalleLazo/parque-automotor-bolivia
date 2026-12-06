@@ -2,11 +2,21 @@
 
 from __future__ import annotations
 
+import html
+
 import pandas as pd
 import streamlit as st
 
 from src.application.dto import ExperimentBundle, ModelingBenchmarks
 from src.application.services import insights_service
+from src.application.services.econometrics_service import (
+    ElasticityModel,
+    GrowthAssumptions,
+    model_variables,
+    project_scenario,
+    recent_growth,
+    sensitivity_curve,
+)
 from src.application.services.modeling_service import ModelingService
 from src.application.services.statistics_service import classify_growth_predictions
 from src.presentation.dashboard.charts import figures
@@ -24,12 +34,16 @@ EXP_B_LABEL = "Experimento B: predecir el año siguiente (usa el parque del año
 EXP_A_LABEL = "Experimento A: explicar con población, PIB y año (sin el año anterior)"
 
 
-def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService) -> None:
+def render(
+    df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService, elasticity: ElasticityModel
+) -> None:
     train_y0, train_y1 = benchmarks.exp_a.train_year_range
     test_y0, test_y1 = benchmarks.exp_a.test_year_range
     test_label = f"{test_y0}–{test_y1}"
 
-    section_heading("Evaluación de modelos predictivos y explicativos")
+    _render_variables(elasticity)
+
+    section_heading("Evaluación de modelos predictivos y explicativos", margin_top=True)
     render_html(
         f"""
         <div class="editorial-callout">
@@ -174,7 +188,53 @@ def render(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: Model
                 insights=insights_service.coefficient_insights(coef_df),
             )
 
-    _render_simulator(df_full, benchmarks, service)
+    _render_simulator(df_full, benchmarks, service, elasticity)
+
+
+_ROLE_CLASS = {"Dependiente (Y)": "dep", "Independiente (X)": "ind", "Control": "ctl"}
+
+
+def _render_variables(elasticity: ElasticityModel) -> None:
+    section_heading("Variables del estudio: qué se explica y con qué")
+    section_sub(
+        "La variable dependiente (Y) es lo que se quiere explicar o predecir: el parque automotor. Las variables "
+        "independientes (X) son los factores con los que se explica. Cada modelo usa un conjunto distinto."
+    )
+    rows = "".join(
+        f'<div class="var-row">'
+        f'<span class="role-chip {_ROLE_CLASS[r["Rol"]]}">{html.escape(r["Rol"])}</span>'
+        f'<div><div class="var-name">{html.escape(r["Variable"])}</div>'
+        f'<div class="var-desc">{html.escape(r["Qué mide"])}</div></div>'
+        f'<div class="var-meta"><b>{html.escape(r["Modelos"])}</b>modelos</div>'
+        f'<div class="var-meta"><b>{html.escape(r["Efecto esperado"])}</b>efecto esperado</div>'
+        f"</div>"
+        for r in model_variables().to_dict("records")
+    )
+    render_html(f'<div class="var-list">{rows}</div>')
+
+    c_ml, c_eco = st.columns(2, gap="medium")
+    with c_ml:
+        st.markdown("**Experimentos A y B (aprendizaje automático)**")
+        st.latex(
+            r"\begin{aligned}\underbrace{\text{vehículos}_{it}}_{Y} = f\big(&\underbrace{\text{vehículos}_{i,t-1}}_{\text{solo B}},"
+            r"\;\text{población}_{it},\;\text{PIB}_{it},\\ &\text{año}_t,\;D^{2011}_t,\;D^{2020}_t,\;\text{depto}_i\big)\end{aligned}"
+        )
+        st.caption(
+            "i = departamento, t = año. f es cada uno de los 7 algoritmos comparados (OLS, Ridge, Lasso, "
+            "bosque aleatorio, XGBoost y variantes logarítmicas)."
+        )
+    with c_eco:
+        st.markdown("**Modelo de elasticidades (econométrico, usado por el simulador)**")
+        st.latex(
+            r"\underbrace{\ln(\text{motorización}_{it})}_{Y} = \alpha_i + \beta\,"
+            r"\underbrace{\ln(\text{PIB per cápita}_{it})}_{X} + \varepsilon_{it}"
+        )
+        st.caption(
+            f"β = {elasticity.beta:.2f} (error estándar {elasticity.std_error:.2f}, IC 95%: {elasticity.ci_low:.2f} a "
+            f"{elasticity.ci_high:.2f}, p {'< 0.001' if elasticity.p_value < 0.001 else f'= {elasticity.p_value:.3f}'}), "
+            f"R² = {elasticity.r2:.2f}, {elasticity.n_obs} observaciones de {elasticity.n_groups} departamentos. "
+            "Efecto fijo α por departamento y errores agrupados por departamento."
+        )
 
 
 CRITERION_OPTIONS: dict[str, str] = {
@@ -289,15 +349,22 @@ def _render_confusion(bundle: ExperimentBundle, model_name: str, model_label: st
         )
 
 
-def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService) -> None:
+def _snap(value: float, step: float, low: float, high: float) -> float:
+    return float(min(max(round(value / step) * step, low), high))
+
+
+def _render_simulator(
+    df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, service: ModelingService, elasticity: ElasticityModel
+) -> None:
     base_year = int(df_full["anio"].max())
     target_year = base_year + 1
 
     st.divider()
-    section_heading(f"Simulador práctico de proyección para {target_year}")
+    section_heading(f"Simulador de proyección para {target_year}")
     section_sub(
-        f"Mueve los controles para ensayar qué pasaría con el parque automotor de un departamento en {target_year} "
-        "según cuánto crezcan su economía (PIB) y su población."
+        "Combina dos modelos. El pronóstico central (Lasso) proyecta la inercia del parque al ritmo reciente del "
+        "departamento. Tu escenario ajusta ese pronóstico según cuánto se aparten el PIB y la población de ese "
+        "ritmo, usando la elasticidad estimada."
     )
 
     sim_c1, sim_c2, sim_c3 = st.columns(3, gap="medium")
@@ -307,62 +374,122 @@ def _render_simulator(df_full: pd.DataFrame, benchmarks: ModelingBenchmarks, ser
         options=all_depts,
         index=all_depts.index("Santa Cruz") if "Santa Cruz" in all_depts else 0,
     )
-    pib_growth = sim_c2.slider(f"Cambio supuesto del PIB en {target_year} (%)", min_value=-10.0, max_value=15.0, value=3.0, step=0.5)
-    pop_growth = sim_c3.slider(f"Cambio supuesto de población en {target_year} (%)", min_value=0.0, max_value=5.0, value=1.5, step=0.1)
+    recent = recent_growth(df_full, sim_dept)
+    # Ritmo reciente redondeado al paso de los controles: así, sin mover nada, el escenario = central.
+    baseline = GrowthAssumptions(_snap(recent.gdp_pct, 0.1, -10.0, 15.0), _snap(recent.population_pct, 0.1, 0.0, 5.0))
+    pib_growth = sim_c2.slider(
+        f"Crecimiento supuesto del PIB en {target_year} (%)",
+        min_value=-10.0,
+        max_value=15.0,
+        value=baseline.gdp_pct,
+        step=0.1,
+        key=f"sim_pib_{sim_dept}",
+    )
+    pop_growth = sim_c3.slider(
+        f"Crecimiento supuesto de la población en {target_year} (%)",
+        min_value=0.0,
+        max_value=5.0,
+        value=baseline.population_pct,
+        step=0.1,
+        key=f"sim_pop_{sim_dept}",
+    )
+    st.caption(
+        f"Ritmo reciente de {sim_dept} ({base_year - 3}–{base_year}): PIB {baseline.gdp_pct:+.1f}% y población "
+        f"{baseline.population_pct:+.1f}% por año. Los controles arrancan ahí; con esos valores tu escenario "
+        "coincide con el pronóstico central."
+    )
 
     proj = service.simulate_projection(
-        benchmarks, df_full, department=sim_dept, gdp_growth_pct=pib_growth, population_growth_pct=pop_growth
+        benchmarks,
+        df_full,
+        department=sim_dept,
+        gdp_growth_pct=baseline.gdp_pct,
+        population_growth_pct=baseline.population_pct,
     )
+    assumed = GrowthAssumptions(pib_growth, pop_growth)
+    scenario = project_scenario(proj.predictive_value, baseline, assumed, elasticity)
+    scenario_pop = proj.base_vehicles / proj.base_motorization * 1000.0 * (1 + pop_growth / 100)
+    scenario_mot = scenario.scenario / scenario_pop * 1000.0
 
     render_cards_grid(
         [
             (
-                f"{sim_dept}, cierre real {proj.base_year}",
+                f"{sim_dept}, cierre real {base_year}",
                 f"{int(round(proj.base_vehicles)):,} veh.",
-                f"Motorización {proj.base_year}: {proj.base_motorization:.1f} / 1,000 hab.",
+                f"Motorización: {proj.base_motorization:.1f} por 1,000 hab.",
                 "",
                 "",
             ),
             (
-                f"Proyección {proj.target_year} ({format_model_name(proj.predictive_model)})",
+                f"Pronóstico central {target_year} ({format_model_name(proj.predictive_model)})",
                 f"{int(round(proj.predictive_value)):,} veh.",
-                f"{proj.delta_vehicles:+,.0f} veh. ({proj.delta_pct:+.2f}% vs. {proj.base_year})",
+                f"{proj.delta_pct:+.2f}% frente a {base_year}, al ritmo reciente",
                 "",
                 "",
             ),
             (
-                f"Motorización proyectada {proj.target_year}",
-                f"{proj.projected_motorization:.1f}",
-                f"{proj.projected_motorization - proj.base_motorization:+.1f} veh. por 1,000 hab.",
+                f"Tu escenario {target_year}",
+                f"{int(round(scenario.scenario)):,} veh.",
+                f"{scenario.adjustment_pct:+.2f}% frente al central; "
+                f"{(scenario.scenario / proj.base_vehicles - 1) * 100:+.2f}% frente a {base_year}",
                 "",
                 "",
             ),
             (
-                f"Sin año previo ({format_model_name(proj.structural_model)})",
-                f"{int(round(proj.structural_value)):,} veh.",
-                "Modelo estructural de árboles (acotado a 2020)",
+                f"Motorización del escenario {target_year}",
+                f"{scenario_mot:.1f}",
+                f"{scenario_mot - proj.base_motorization:+.1f} por 1,000 hab. frente a {base_year}",
                 "",
                 "",
             ),
         ],
         columns=4,
+        icons=["car", "trend", "target", "people"],
     )
-    best_b = benchmarks.exp_b.result.metrics_table
-    test_mape = float(best_b.loc[best_b["Modelo"] == proj.predictive_model, "Test_MAPE_pct"].iloc[0])
+
+    curve = sensitivity_curve(proj.predictive_value, baseline, pop_growth, elasticity)
+    one_more = project_scenario(proj.predictive_value, baseline, GrowthAssumptions(pib_growth + 1, pop_growth), elasticity)
+    col_chart, col_side = st.columns([1.35, 1], gap="medium")
+    col_chart.plotly_chart(
+        figures.scenario_sensitivity(
+            curve,
+            central=proj.predictive_value,
+            baseline_gdp_pct=baseline.gdp_pct,
+            assumed_gdp_pct=pib_growth,
+            assumed_value=scenario.scenario,
+            target_year=target_year,
+            department=sim_dept,
+        ),
+        width="stretch",
+        config=PLOTLY_CONFIG,
+    )
     render_chart_guide(
         [
             (
-                f"¿Cuál cifra tomar como pronóstico principal para {proj.target_year}?",
-                f"La segunda tarjeta ({format_model_name(proj.predictive_model)}): parte del parque real de {proj.base_year} y es el modelo más preciso del Experimento B.",
+                "Línea azul",
+                "vehículos que tendría el departamento según el crecimiento del PIB que supongas, con la población del control.",
             ),
             (
-                "¿Por qué la cuarta tarjeta puede dar un número menor?",
-                "Los modelos de árboles no extrapolan más allá del máximo que vieron al entrenar; se muestra para ilustrar ese hallazgo del estudio.",
+                "Franja azul",
+                "rango si la elasticidad real estuviera en los extremos de su intervalo de confianza del 95%.",
             ),
             (
-                "Los controles",
-                "solo cambian PIB y población; el resto del pronóstico lo explica el parque del año previo, por eso el resultado se mueve poco.",
+                "Línea gris punteada",
+                "pronóstico central de Lasso; es plana porque ese modelo no usa el PIB.",
+            ),
+            (
+                "Por qué dos modelos",
+                "Lasso es el más preciso a un año (menor error en la prueba), pero se apoya casi solo en el parque previo. "
+                "El modelo de elasticidades es menos preciso año a año, pero sí mide cómo cambia el parque con el ingreso.",
             ),
         ],
-        insights=insights_service.simulator_insights(proj, test_mape),
+        insights=insights_service.simulator_insights(
+            proj,
+            scenario,
+            elasticity,
+            assumed,
+            service.coefficient_of(benchmarks.exp_b, proj.predictive_model, "pib_miles_usd"),
+            one_more.scenario - scenario.scenario,
+        ),
+        container=col_side,
     )

@@ -143,6 +143,15 @@ class ModelingService:
             return None
         return extract_linear_coefficients(bundle.result.fitted_models[model_name])
 
+    @staticmethod
+    def coefficient_of(bundle: ExperimentBundle, model_name: str, variable: str) -> float | None:
+        """Coeficiente estandarizado de una variable en un modelo lineal (None si no es lineal)."""
+        if model_name not in LINEAR_MODELS:
+            return None
+        coefs = extract_linear_coefficients(bundle.result.fitted_models[model_name])
+        match = coefs.loc[coefs["variable"] == variable, "coeficiente"]
+        return float(match.iloc[0]) if not match.empty else None
+
     # --------------------------------------------------------------- Simulación
     @staticmethod
     def simulate_projection(

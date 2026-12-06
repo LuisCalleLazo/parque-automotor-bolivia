@@ -19,6 +19,11 @@ from src.application.dto import (
     Insight,
     ProjectionResult,
 )
+from src.application.services.econometrics_service import (
+    ElasticityModel,
+    GrowthAssumptions,
+    ScenarioResult,
+)
 from src.application.services.statistics_service import (
     correlation_strength,
     is_derived_pair,
@@ -470,20 +475,47 @@ def confusion_insights(report: GrowthClassificationReport) -> list[Insight]:
     return out
 
 
-def simulator_insights(proj: ProjectionResult, test_mape_pct: float) -> list[Insight]:
-    gap = (proj.structural_value - proj.predictive_value) / proj.predictive_value * 100.0
-    return [
+def simulator_insights(
+    proj: ProjectionResult,
+    scenario: ScenarioResult,
+    model: ElasticityModel,
+    assumed: GrowthAssumptions,
+    gdp_coefficient: float | None,
+    per_point: float,
+) -> list[Insight]:
+    """Hallazgos del simulador: escenario, descomposición, sensibilidad y por qué Lasso no responde."""
+    out = [
         Insight(
-            f"Pronóstico principal: {_int(proj.predictive_value)} vehículos en {proj.target_year}",
-            f"Parte del parque real de {proj.base_year} y tuvo {test_mape_pct:.2f}% de error medio en la prueba; "
-            f"un rango orientativo es {_int(proj.predictive_value * (1 - test_mape_pct / 100))} – "
-            f"{_int(proj.predictive_value * (1 + test_mape_pct / 100))}.",
+            f"Tu escenario: {_int(scenario.scenario)} vehículos en {proj.target_year}",
+            f"{scenario.adjustment_pct:+.2f}% frente al pronóstico central. Población: {scenario.population_effect_pct:+.2f}%; "
+            f"ingreso por habitante ({assumed.per_capita_pct:+.2f}% supuesto): {scenario.income_effect_pct:+.2f}%. "
+            f"Rango con el intervalo de β: {_int(scenario.low)} – {_int(scenario.high)}.",
             "positive",
         ),
         Insight(
-            f"El modelo estructural difiere en {gap:+.1f}%",
-            "Los modelos de árboles no extrapolan más allá de los valores que vieron al entrenar, por eso tienden a quedarse cortos "
-            "en departamentos que ya superaron su máximo histórico.",
-            "warning" if abs(gap) > 10 else "neutral",
+            f"Cada punto extra de PIB suma ~{_int(per_point)} vehículos",
+            f"Es la elasticidad β = {model.beta:.2f}: +1% de ingreso por habitante se asocia con +{model.beta:.2f}% "
+            f"de vehículos por habitante (IC 95%: {model.ci_low:.2f} a {model.ci_high:.2f}; p {_p(model.p_value)}).",
         ),
     ]
+    if gdp_coefficient is not None and abs(gdp_coefficient) < 1e-9:
+        out.append(
+            Insight(
+                "El pronóstico central no depende del PIB",
+                "La regresión Lasso dejó el coeficiente del PIB en 0: el parque del año previo ya explica casi todo. "
+                "Por eso el ajuste por PIB y población se hace con el modelo de elasticidades.",
+                "warning",
+            )
+        )
+    out.append(
+        Insight(
+            f"Población sola: {1 - model.beta:+.2f}% de parque por cada +1% de habitantes",
+            "Si crece la población y el PIB no, el ingreso por persona baja y compensa casi todo el aumento. "
+            "El parque crece en proporción cuando PIB y población suben juntos.",
+        )
+    )
+    return out
+
+
+def _p(value: float) -> str:
+    return "< 0.001" if value < 0.001 else f"= {value:.3f}"
