@@ -15,16 +15,19 @@ from src.application.services.statistics_service import (
 from src.presentation.dashboard.charts import figures
 from src.presentation.dashboard.charts.base import PLOTLY_CONFIG
 from src.presentation.dashboard.components.html import render_chart_guide, section_heading, section_sub
+from src.presentation.dashboard.components.layout import render_department_directory
 
 
 def render(df_filtered: pd.DataFrame, start_year: int, end_year: int) -> None:
-    section_heading("Contraste territorial y estructura económica")
+    cagr_df = compute_cagr_table(df_filtered, start_year, end_year)
+    render_department_directory(cagr_df, start_year, end_year)
+
+    section_heading("Contraste territorial y estructura económica", margin_top=True)
     section_sub(
         "No es lo mismo tener muchos autos por tener mucha población que tener muchos autos por persona. "
         "Aquí se separan ambos efectos."
     )
 
-    cagr_df = compute_cagr_table(df_filtered, start_year, end_year)
     c_left, c_right = st.columns(2, gap="medium")
 
     if end_year > start_year:

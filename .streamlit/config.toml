@@ -1,8 +1,10 @@
 [theme]
-primaryColor = "#0A5C44"
-backgroundColor = "#E8EAE6"
-secondaryBackgroundColor = "#FFFFFF"
-textColor = "#1D2329"
+# Tema oscuro inspirado en Azure DevOps (ver .claude/skills/dashboard-design).
+base = "dark"
+primaryColor = "#2F86DB"
+backgroundColor = "#1F1F1F"
+secondaryBackgroundColor = "#2B2B2B"
+textColor = "#F0F0F0"
 font = "sans serif"
 
 [client]

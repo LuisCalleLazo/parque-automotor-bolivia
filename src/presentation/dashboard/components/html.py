@@ -8,6 +8,7 @@ from typing import Any
 import streamlit as st
 
 from src.application.dto import Insight
+from src.presentation.dashboard.components.icons import icon
 from src.presentation.dashboard.styles import editorial_css
 
 KpiCard = tuple[str, str, str, str, str]  # (etiqueta, valor, delta, clase tarjeta, clase delta)
@@ -90,17 +91,39 @@ def render_conclusion(insight: Insight | None, *, container: Any = st) -> None:
     )
 
 
-def render_cards_grid(cards: list[KpiCard], *, columns: int = 5, container: Any = st) -> None:
-    """Fila de tarjetas métricas sin truncar títulos ni desbordar HTML."""
+def render_cards_grid(
+    cards: list[KpiCard],
+    *,
+    columns: int = 5,
+    icons: list[str] | None = None,
+    container: Any = st,
+) -> None:
+    """Fila de tarjetas con avatar (ícono o inicial de la etiqueta), título, valor y nota."""
     grid_cls = "kpi-grid-4" if columns == 4 else "kpi-grid"
     html_cards = []
-    for label, value, delta, card_cls, delta_cls in cards:
+    for idx, (label, value, delta, card_cls, delta_cls) in enumerate(cards):
+        glyph = icon(icons[idx], size=20) if icons and idx < len(icons) else html.escape(label[:1].upper())
         delta_block = f'<div class="kpi-delta {delta_cls}">{html.escape(delta)}</div>' if delta else ""
         html_cards.append(
             f'<div class="kpi-card {card_cls}">'
-            f'<div class="kpi-label">{html.escape(label)}</div>'
+            f'<div class="kpi-head"><span class="avatar">{glyph}</span>'
+            f'<div class="kpi-label">{html.escape(label)}</div></div>'
             f'<div class="kpi-value">{html.escape(value)}</div>'
             f"{delta_block}"
             f"</div>"
         )
     render_html(f'<div class="{grid_cls}">{"".join(html_cards)}</div>', container=container)
+
+
+def render_empty_state(title: str, message: str, *, container: Any = st) -> None:
+    """Estado vacío centrado: qué falta y cómo resolverlo."""
+    render_html(
+        f"""
+        <div class="empty-state">
+            <div class="empty-icon"><span>{icon("filter", size=34, stroke=2)}</span></div>
+            <h3>{html.escape(title)}</h3>
+            <p>{html.escape(message)}</p>
+        </div>
+        """,
+        container=container,
+    )

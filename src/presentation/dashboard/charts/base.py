@@ -23,24 +23,24 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
     """Aplica estilo editorial unificado y ubica la leyenda abajo para evitar solapamientos."""
     bottom_margin = 88 if has_legend else 42
     fig.update_layout(
-        font=dict(family="Overpass, Segoe UI, system-ui, sans-serif", color=COLOR_INK, size=12),
+        font=dict(family="Segoe UI, -apple-system, Roboto, Helvetica Neue, sans-serif", color=COLOR_INK, size=12),
         title=dict(
-            font=dict(size=15, color=COLOR_INK, family="Overpass, Segoe UI, sans-serif", weight=700),
+            font=dict(size=15, color=COLOR_INK, family="Segoe UI, -apple-system, Roboto, sans-serif", weight=600),
             x=0.01,
             xanchor="left",
             pad=dict(b=12),
         ),
         paper_bgcolor="rgba(0,0,0,0)",
-        plot_bgcolor="#FFFFFF",
+        plot_bgcolor="rgba(0,0,0,0)",
         height=height,
         margin=dict(l=32, r=28, t=56, b=bottom_margin),
         hoverlabel=dict(
-            bgcolor="#1D2329",
-            bordercolor="#1D2329",
+            bgcolor="#3A3A3A",
+            bordercolor="#4A4A4A",
             align="left",
-            font=dict(color="#FFFFFF", size=12, family="Overpass, sans-serif"),
+            font=dict(color="#FFFFFF", size=12, family="Segoe UI, sans-serif"),
         ),
-        modebar=dict(bgcolor="rgba(0,0,0,0)", color="#A8B2B0", activecolor=COLOR_PRIMARY),
+        modebar=dict(bgcolor="rgba(0,0,0,0)", color="#8A8A8A", activecolor=COLOR_PRIMARY),
         hoverdistance=24,
         showlegend=has_legend,
         legend=dict(
@@ -49,7 +49,7 @@ def style_editorial_figure(fig: go.Figure, height: int = 420, *, has_legend: boo
             y=-0.2,
             xanchor="center",
             x=0.5,
-            bgcolor="rgba(255,255,255,0)",
+            bgcolor="rgba(0,0,0,0)",
             font=dict(size=11, color=COLOR_MUTED),
             title_text="",
         ),
